@@ -187,6 +187,74 @@ function extractLabelSubtitle(config: Json): string {
     : DEFAULT_SUBTITLE;
 }
 
+function extractLogoMode(config: Json): LogoMode {
+  if (!isConfigObject(config)) return "fastcc";
+  const raw = config.logo_mode;
+  if (raw === "custom" || raw === "none" || raw === "fastcc") {
+    return raw;
+  }
+  if (
+    typeof config.customLogoDataUrl === "string" &&
+    config.customLogoDataUrl.startsWith("data:image/")
+  ) {
+    return "custom";
+  }
+  return "fastcc";
+}
+
+function extractCustomLogoDataUrl(config: Json): string | null {
+  if (!isConfigObject(config)) return null;
+  const raw = config.customLogoDataUrl;
+  if (typeof raw === "string" && raw.startsWith("data:image/")) {
+    return raw;
+  }
+  return null;
+}
+
+function compressLogoFileToDataUrl(file: File): Promise<string | null> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onerror = () => resolve(null);
+    reader.onload = () => {
+      if (typeof reader.result !== "string") {
+        resolve(null);
+        return;
+      }
+      const rawDataUrl = reader.result;
+      if (
+        file.type === "image/svg+xml" ||
+        rawDataUrl.length <= 45_000
+      ) {
+        resolve(rawDataUrl);
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => resolve(rawDataUrl);
+      img.onload = () => {
+        const maxSide = 256;
+        const scale = Math.min(
+          1,
+          maxSide / Math.max(1, img.naturalWidth, img.naturalHeight),
+        );
+        const w = Math.max(1, Math.round(img.naturalWidth * scale));
+        const h = Math.max(1, Math.round(img.naturalHeight * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(rawDataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL("image/png"));
+      };
+      img.src = rawDataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 function extractUrlTarget(record: QrCodeRow): string {
   if (isConfigObject(record.config_json)) {
     if (
@@ -327,12 +395,13 @@ export function StudioClient({
       if (initialRecord) return EMPTY_SOP_STEPS;
       const key = localRecord?.short_code ?? routeId;
       const stored = getLocalSopSteps(key);
-      if (stored.length > 0) return stored;
-      if (!localRecord && routeId === "demo") return getDemoSopSteps();
-      return EMPTY_SOP_STEPS;
+      return stored.length > 0 ? stored : EMPTY_SOP_STEPS;
     },
     () => EMPTY_SOP_STEPS,
   );
+
+  const demoRecord = useMemo(() => getDemoQrRecord(routeId), [routeId]);
+  const demoSteps = useMemo(() => getDemoSopSteps(), []);
 
   const [savedRecordOverride, setSavedRecordOverride] =
     useState<QrCodeRow | null>(null);
@@ -340,7 +409,7 @@ export function StudioClient({
     SopStepRow[] | null
   >(null);
 
-  const baseRecord = initialRecord ?? localRecord ?? getDemoQrRecord(routeId);
+  const baseRecord = initialRecord ?? localRecord ?? demoRecord;
   const record = savedRecordOverride ?? baseRecord;
   const baseSteps =
     initialSteps.length > 0
@@ -348,7 +417,7 @@ export function StudioClient({
       : localSteps.length > 0
         ? localSteps
         : !initialRecord && !localRecord && baseRecord.type === "video_sop"
-          ? getDemoSopSteps()
+          ? demoSteps
           : EMPTY_SOP_STEPS;
   const activeSteps = savedStepsOverride ?? baseSteps;
 
@@ -428,6 +497,8 @@ export function StudioClient({
   const initialSchedule = getQrSchedule(record);
   const initialManagerWhatsapp = extractManagerWhatsapp(record.config_json);
   const initialThemeConfig = extractLabelThemeFromConfig(record.config_json);
+  const initialLogoMode = extractLogoMode(record.config_json);
+  const initialCustomLogoDataUrl = extractCustomLogoDataUrl(record.config_json);
 
   const headerTitle = headerTitleOverride ?? initialTitle;
   const subtitle = subtitleOverride ?? initialSubtitle;
@@ -460,10 +531,14 @@ export function StudioClient({
   const [saveToast, setSaveToast] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const [logoMode, setLogoMode] = useState<LogoMode>("fastcc");
-  const [customLogoDataUrl, setCustomLogoDataUrl] = useState<string | null>(
+  const [logoModeOverride, setLogoModeOverride] = useState<LogoMode | null>(
     null,
   );
+  const [customLogoOverride, setCustomLogoOverride] = useState<string | null>(
+    null,
+  );
+  const logoMode = logoModeOverride ?? initialLogoMode;
+  const customLogoDataUrl = customLogoOverride ?? initialCustomLogoDataUrl;
   const [watermarkOverride, setWatermarkOverride] = useState<boolean | null>(
     null,
   );
@@ -536,6 +611,10 @@ export function StudioClient({
     if (labelTheme !== initialThemeConfig.labelTheme) return true;
     if (themeColor !== initialThemeConfig.themeColor) return true;
     if (dotStyle !== initialThemeConfig.dotStyle) return true;
+    if (isPaidUser) {
+      if (logoMode !== initialLogoMode) return true;
+      if (customLogoDataUrl !== initialCustomLogoDataUrl) return true;
+    }
     return false;
   }, [
     headerTitle,
@@ -566,6 +645,11 @@ export function StudioClient({
     initialThemeConfig.themeColor,
     dotStyle,
     initialThemeConfig.dotStyle,
+    isPaidUser,
+    logoMode,
+    initialLogoMode,
+    customLogoDataUrl,
+    initialCustomLogoDataUrl,
   ]);
 
   const allLocalLogs = useSyncExternalStore(
@@ -855,6 +939,19 @@ export function StudioClient({
       delete baseConfig.dot_style;
     }
 
+    if (isPaidUser) {
+      if (logoMode !== "fastcc") {
+        baseConfig.logo_mode = logoMode;
+      } else {
+        delete baseConfig.logo_mode;
+      }
+      if (logoMode === "custom" && customLogoDataUrl) {
+        baseConfig.customLogoDataUrl = customLogoDataUrl;
+      } else {
+        delete baseConfig.customLogoDataUrl;
+      }
+    }
+
     let nextDescription = record.description;
     let nextCategory = record.category;
 
@@ -1050,6 +1147,8 @@ export function StudioClient({
       setLabelThemeOverride(null);
       setThemeColorOverride(null);
       setDotStyleOverride(null);
+      setLogoModeOverride(null);
+      setCustomLogoOverride(null);
 
       setSaveToast("Changes saved — live on /q/" + persistedRecord.short_code);
       setTimeout(() => {
@@ -1081,27 +1180,47 @@ export function StudioClient({
       setSavingWatermark(true);
       try {
         const supabase = createClient();
-        await supabase
+        const { data: updatedQr, error } = await supabase
           .from("qr_codes")
           .update({ show_watermark: nextValue })
-          .eq("id", record.id);
+          .eq("id", record.id)
+          .select()
+          .single();
+
+        if (error) {
+          setWatermarkOverride(null);
+          setSaveError(error.message);
+          return;
+        }
+        if (updatedQr) {
+          saveLocalQrRecord(updatedQr);
+          setSavedRecordOverride(updatedQr);
+        }
+        router.refresh();
       } finally {
         setSavingWatermark(false);
       }
+    } else {
+      const updatedLocal: QrCodeRow = {
+        ...record,
+        show_watermark: nextValue,
+        updated_at: new Date().toISOString(),
+      };
+      saveLocalQrRecord(updatedLocal);
+      setSavedRecordOverride(updatedLocal);
     }
   }
 
-  function handleLogoUpload(e: ChangeEvent<HTMLInputElement>) {
+  async function handleLogoUpload(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setCustomLogoDataUrl(reader.result);
-        setLogoMode("custom");
-      }
-    };
-    reader.readAsDataURL(file);
+    const dataUrl = await compressLogoFileToDataUrl(file);
+    if (dataUrl) {
+      clearSaveNotices();
+      setCustomLogoOverride(dataUrl);
+      setLogoModeOverride("custom");
+    }
   }
 
   async function handleCopyLink() {
@@ -1965,7 +2084,10 @@ export function StudioClient({
                 <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
-                    onClick={() => setLogoMode("fastcc")}
+                    onClick={() => {
+                      clearSaveNotices();
+                      setLogoModeOverride("fastcc");
+                    }}
                     className={`rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors ${
                       logoMode === "fastcc"
                         ? "border-utility-blue bg-utility-blue/5 text-ink"
@@ -1977,7 +2099,10 @@ export function StudioClient({
                   {isPaidUser ? (
                     <button
                       type="button"
-                      onClick={() => setLogoMode("none")}
+                      onClick={() => {
+                        clearSaveNotices();
+                        setLogoModeOverride("none");
+                      }}
                       className={`rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors ${
                         logoMode === "none"
                           ? "border-utility-blue bg-utility-blue/5 text-ink"

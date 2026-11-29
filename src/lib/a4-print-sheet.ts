@@ -56,11 +56,15 @@ function extractQrVisualConfig(configJson: Json): {
       ? colorCandidate.trim()
       : "#0F172A";
 
+  const logoMode =
+    typeof configJson.logo_mode === "string" ? configJson.logo_mode : "";
   const logoCandidate =
-    configJson.logoSrc ??
-    configJson.logoUrl ??
-    configJson.customLogoDataUrl ??
-    configJson.logo;
+    logoMode === "none"
+      ? null
+      : (configJson.logoSrc ??
+        configJson.logoUrl ??
+        configJson.customLogoDataUrl ??
+        configJson.logo);
   const logoSrc =
     typeof logoCandidate === "string" && logoCandidate.trim().length > 0
       ? logoCandidate.trim()

@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -380,15 +381,18 @@ export function WorkerScanClient({
     () => initialSteps,
   );
 
+  const demoRecord = useMemo(() => getDemoQrRecord(routeId), [routeId]);
+  const demoSteps = useMemo(() => getDemoSopSteps(), []);
+
   const isDemoFallback = !initialRecord && !localRecord;
-  const record = initialRecord ?? localRecord ?? getDemoQrRecord(routeId);
+  const record = initialRecord ?? localRecord ?? demoRecord;
   const steps =
     initialSteps.length > 0
       ? initialSteps
       : localSteps.length > 0
         ? localSteps
         : isDemoFallback && record.type === "video_sop"
-          ? getDemoSopSteps()
+          ? demoSteps
           : [];
 
   const isLocalFallback = !initialRecord;
