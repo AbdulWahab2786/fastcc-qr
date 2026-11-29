@@ -71,6 +71,12 @@ export function Navbar() {
           className="flex items-center gap-1 sm:gap-2"
         >
           <Link
+            href="/how-it-works"
+            className="rounded-md px-2.5 py-1.5 text-sm font-medium text-ink-muted transition-colors hover:bg-canvas-muted hover:text-ink sm:px-3"
+          >
+            How It Works
+          </Link>
+          <Link
             href="/templates"
             className="hidden rounded-md px-3 py-1.5 text-sm font-medium text-ink-muted transition-colors hover:bg-canvas-muted hover:text-ink sm:inline-flex"
           >

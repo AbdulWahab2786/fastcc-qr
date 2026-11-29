@@ -36,6 +36,11 @@ export function Footer() {
             </h3>
             <ul className="mt-2.5 space-y-2 text-xs text-ink-muted">
               <li>
+                <Link href="/how-it-works" className="hover:text-ink hover:underline">
+                  How It Works
+                </Link>
+              </li>
+              <li>
                 <Link href="/templates" className="hover:text-ink hover:underline">
                   Templates
                 </Link>
