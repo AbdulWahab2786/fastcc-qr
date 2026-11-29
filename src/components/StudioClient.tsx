@@ -1436,7 +1436,7 @@ export function StudioClient({
               <div className="w-full pt-1">
                 <span className="sr-only">
                   {effectiveWatermark
-                    ? "Powered by FastCC QR"
+                    ? "Powered by qrfast.cc"
                     : "Watermark disabled"}
                 </span>
               </div>

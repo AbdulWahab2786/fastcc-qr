@@ -102,6 +102,27 @@ export function QrCodePreview({
   const cleanTitle = title.trim() || "Operations SOP";
   const cleanSubtitle = subtitle.trim() || "Scan for SOP & Logs";
 
+  const footerMark = (mutedClass: string) => (
+    <span
+      className={`inline-flex items-center justify-center gap-1 text-[10px] font-semibold tracking-tight ${mutedClass}`}
+    >
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 16 16"
+        className="h-2.5 w-2.5 shrink-0"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+      >
+        <rect x="2" y="2" width="4.5" height="4.5" rx="0.8" />
+        <rect x="9.5" y="2" width="4.5" height="4.5" rx="0.8" />
+        <rect x="2" y="9.5" width="4.5" height="4.5" rx="0.8" />
+        <path d="M10 10h1.5v1.5H10zM12.5 10H14v1.5h-1.5zM10 12.5h1.5V14H10zM12.5 12.5H14V14h-1.5z" fill="currentColor" stroke="none" />
+      </svg>
+      <span>Powered by qrfast.cc</span>
+    </span>
+  );
+
   if (theme === "simple-tag") {
     const qrDim = Math.min(size, 184);
     return (
@@ -135,9 +156,7 @@ export function QrCodePreview({
           </div>
 
           {showWatermark ? (
-            <p className="mt-2 text-[10px] font-semibold tracking-tight text-ink-muted">
-              Powered by FastCC QR
-            </p>
+            <div className="mt-2">{footerMark("text-ink-muted")}</div>
           ) : null}
         </div>
       </div>
@@ -184,9 +203,7 @@ export function QrCodePreview({
         </div>
 
         {showWatermark ? (
-          <p className="relative z-10 mt-2 text-[10px] font-semibold tracking-tight text-white/75">
-            Powered by FastCC QR
-          </p>
+          <div className="relative z-10 mt-2">{footerMark("text-white/75")}</div>
         ) : null}
       </div>
     );
@@ -246,9 +263,7 @@ export function QrCodePreview({
             {qrBox(qrDim)}
           </div>
           {showWatermark ? (
-            <span className="mt-1 text-[9px] font-semibold tracking-tight text-ink-muted">
-              Powered by FastCC QR
-            </span>
+            <div className="mt-1">{footerMark("text-[9px] text-ink-muted")}</div>
           ) : null}
         </div>
       </div>
@@ -263,8 +278,8 @@ export function QrCodePreview({
       {qrBox(size)}
 
       {showWatermark ? (
-        <div className="w-full px-2 pb-1.5 text-center text-[10px] font-semibold leading-none tracking-tight text-ink-muted">
-          Powered by FastCC QR
+        <div className="w-full px-2 pb-1.5 text-center leading-none">
+          {footerMark("text-ink-muted")}
         </div>
       ) : null}
     </div>

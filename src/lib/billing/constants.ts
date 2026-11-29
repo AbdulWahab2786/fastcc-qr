@@ -2,6 +2,7 @@ import type { PlanTier } from "@/types/database";
 
 export type PaidPlanTier = Exclude<PlanTier, "free">;
 
+export const GUEST_DEMO_QR_LIMIT = 2;
 export const FREE_QR_LIMIT = 10;
 export const FREE_AI_SOP_LIMIT = 1;
 export const PRO_AI_SOP_LIMIT = 30;

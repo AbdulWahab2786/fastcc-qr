@@ -63,18 +63,25 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { hasSupabaseEnv } from "@/lib/supabase/env";
 import {
+  GUEST_DEMO_QR_LIMIT,
+  isPaidPlan,
+  resolveEffectivePlan,
+} from "@/lib/billing/constants";
+import {
   createGuestQrCode,
   EMPTY_FOLDER_SUGGESTIONS,
   extractUniqueFolders,
+  getGuestDemoQrCount,
   getLocalFolderSuggestions,
   getLocalQrRecord,
   getQrScanUrl,
   saveLocalQrRecord,
   saveLocalSopSteps,
+  setGuestDemoQrCount,
 } from "@/lib/qr-utils";
 import {
-  downloadQrSvg,
   downloadThemedLabelPng,
+  downloadThemedLabelSvg,
 } from "@/lib/qr-export";
 import {
   DEFAULT_QR_DOT_STYLE,
@@ -89,7 +96,7 @@ import type {
   VideoSopApiResponse,
   VideoSopChecklistItem,
 } from "@/types/ai";
-import type { Json } from "@/types/database";
+import type { Json, PlanTier } from "@/types/database";
 
 type WorkbenchTab = "video" | "paper" | "url" | "text";
 
@@ -229,31 +236,79 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
   const [aiStatusMessage, setAiStatusMessage] = useState<string | null>(null);
   const [aiErrorMessage, setAiErrorMessage] = useState<string | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [userPlan, setUserPlan] = useState<PlanTier>("free");
+  const [guestQrUsed, setGuestQrUsed] = useState(0);
+  const [showGuestLimitModal, setShowGuestLimitModal] = useState(false);
   const [aiAuthRequired, setAiAuthRequired] = useState(false);
   const [aiUpgradeMessage, setAiUpgradeMessage] = useState<string | null>(null);
   const [qrUpgradeMessage, setQrUpgradeMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!hasSupabaseEnv()) return;
     let active = true;
+    const syncGuestQuota = async () => {
+      const localCount = getGuestDemoQrCount();
+      if (active) setGuestQrUsed(localCount);
+      try {
+        const res = await fetch("/api/qr/guest-quota", {
+          credentials: "same-origin",
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          isGuest?: boolean;
+          used?: number;
+        };
+        if (active && data.isGuest && typeof data.used === "number") {
+          const synced = Math.max(localCount, data.used);
+          setGuestQrUsed(synced);
+          setGuestDemoQrCount(synced);
+        }
+      } catch {
+        // Ignore network errors for guest quota sync.
+      }
+    };
+
+    if (!hasSupabaseEnv()) {
+      void syncGuestQuota();
+      return () => {
+        active = false;
+      };
+    }
+
     const supabase = createClient();
     supabase.auth
       .getUser()
       .then(async ({ data: { user } }) => {
         if (!active) return;
         setIsAuthenticated(Boolean(user));
-        if (!user) return;
+        if (!user) {
+          void syncGuestQuota();
+          return;
+        }
 
-        const { data: rows } = await supabase
-          .from("qr_codes")
-          .select("config_json")
-          .eq("user_id", user.id);
+        const [{ data: rows }, { data: planRow }] = await Promise.all([
+          supabase.from("qr_codes").select("config_json").eq("user_id", user.id),
+          supabase
+            .from("user_plans")
+            .select("plan, plan_expires_at")
+            .eq("user_id", user.id)
+            .maybeSingle(),
+        ]);
 
-        if (!active || !rows) return;
-        setRemoteFolders(extractUniqueFolders(rows));
+        if (!active) return;
+        if (rows) {
+          setRemoteFolders(extractUniqueFolders(rows));
+        }
+        if (planRow) {
+          setUserPlan(
+            resolveEffectivePlan(planRow.plan, planRow.plan_expires_at),
+          );
+        }
       })
       .catch(() => {
-        if (active) setIsAuthenticated(false);
+        if (active) {
+          setIsAuthenticated(false);
+          void syncGuestQuota();
+        }
       });
     return () => {
       active = false;
@@ -410,6 +465,12 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
         )?.label ?? "")
       : "";
 
+  const showFooterWatermark = isAiTab
+    ? (aiPreview?.showWatermark ?? (!isAuthenticated || !isPaidPlan(userPlan)))
+    : currentSavedQr
+      ? currentSavedQr.showWatermark
+      : !isAuthenticated || !isPaidPlan(userPlan);
+
   async function syncSavedThemeConfig(
     nextTheme: QrLabelThemeId,
     nextColor: QrThemeColorId,
@@ -534,12 +595,24 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
         steps: isSopMode ? parsedSteps : undefined,
       });
 
+      if (result.blockedByGuestLimit) {
+        if (typeof result.guestUsedCount === "number") {
+          setGuestQrUsed(result.guestUsedCount);
+        }
+        setShowGuestLimitModal(true);
+        return null;
+      }
+
       if (result.blockedByPlanLimit || !result.record) {
         setQrUpgradeMessage(
           result.notice ||
             "Free plan limit reached (10/10 QR codes). Upgrade to Pro for unlimited QR codes.",
         );
         return null;
+      }
+
+      if (typeof result.guestUsedCount === "number") {
+        setGuestQrUsed(result.guestUsedCount);
       }
 
       if (normalizedFolder) {
@@ -612,7 +685,7 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
           theme: effectiveTheme,
           themeColor,
           dotStyle,
-          showWatermark: false,
+          showWatermark: showFooterWatermark,
         },
         `fastcc-${targetShortCode}${suffix}.png`,
       );
@@ -624,15 +697,36 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
   async function handleDownloadPreviewSvg() {
     let targetShortCode = activeShortCode;
     let targetScanUrl = scanUrl;
+    let targetTitle = livePreviewTitle;
+    let targetSubtitle = livePreviewSubtitle;
 
     if (!isAiTab && !isSavedCurrent) {
       const saved = await ensureSavedQr();
       if (!saved) return;
       targetShortCode = saved.shortCode;
       targetScanUrl = getQrScanUrl(saved.shortCode);
+      targetTitle = saved.title;
+      targetSubtitle = saved.subtitle;
     }
 
-    await downloadQrSvg(targetScanUrl, `fastcc-${targetShortCode}.svg`);
+    const effectiveTheme: QrLabelThemeId =
+      previewMode === "qr" ? "classic" : labelTheme;
+    const suffix = effectiveTheme === "classic" ? "" : `-${effectiveTheme}`;
+    await downloadThemedLabelSvg(
+      {
+        qrUrl: targetScanUrl,
+        shortCode: targetShortCode,
+        title: targetTitle,
+        subtitle: targetSubtitle,
+        folder: siteFolder.trim(),
+        scheduleLabel: liveScheduleLabel,
+        theme: effectiveTheme,
+        themeColor,
+        dotStyle,
+        showWatermark: showFooterWatermark,
+      },
+      `fastcc-${targetShortCode}${suffix}.svg`,
+    );
   }
 
   async function handleOpenStudio() {
@@ -1798,6 +1892,7 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
                     size={196}
                     theme="classic"
                     dotStyle={dotStyle}
+                    showWatermark={showFooterWatermark}
                   />
                 ) : (
                   <QrCodePreview
@@ -1811,6 +1906,7 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
                     folder={siteFolder.trim()}
                     shortCode={activeShortCode || "DRAFT"}
                     scheduleLabel={liveScheduleLabel}
+                    showWatermark={showFooterWatermark}
                   />
                 )}
 
@@ -1855,9 +1951,58 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
               <p className="mt-1.5 font-mono text-[11px] text-ink-muted">
                 {isSavedCurrent
                   ? `/q/${activeShortCode}`
-                  : "Click Generate Permanent QR to lock link"}
+                  : "Click Generate Live QR to lock link"}
               </p>
+
+              {!isAuthenticated ? (
+                <p className="mt-1 text-[11px] font-medium text-ink-muted">
+                  Guest Demo: {Math.min(guestQrUsed, GUEST_DEMO_QR_LIMIT)} of{" "}
+                  {GUEST_DEMO_QR_LIMIT} free QRs used
+                </p>
+              ) : null}
             </div>
+
+            {isSavedCurrent && !isAiTab ? (
+              isAuthenticated ? (
+                <div
+                  role="status"
+                  className="flex flex-col gap-2 rounded-lg border border-action-green/30 bg-action-green/10 px-3 py-2.5 text-xs text-ink"
+                >
+                  <div className="flex items-center gap-1.5 font-semibold text-action-green">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    <span>Saved 1 QR to Dashboard</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
+                    <Link
+                      href="/dashboard"
+                      className="inline-flex items-center gap-1 text-ink underline-offset-2 hover:underline"
+                    >
+                      View in Dashboard →
+                    </Link>
+                    <Link
+                      href={`/studio/${activeShortCode}`}
+                      className="inline-flex items-center gap-1 text-utility-blue underline-offset-2 hover:underline"
+                    >
+                      Edit in Studio →
+                    </Link>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  role="status"
+                  className="rounded-lg border border-border bg-canvas px-3 py-2 text-[11px] text-ink-muted"
+                >
+                  Demo QR generated —{" "}
+                  <Link
+                    href="/login?next=/"
+                    className="font-semibold text-utility-blue underline-offset-2 hover:underline"
+                  >
+                    Sign in
+                  </Link>{" "}
+                  to save this QR to your Dashboard &amp; edit later.
+                </div>
+              )
+            ) : null}
 
             {/* Minimal 3-Button Customize / Download Bar */}
             <div className="grid grid-cols-3 gap-2">
@@ -2058,6 +2203,61 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
           })}
         </div>
       </section>
+      {showGuestLimitModal ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="guest-limit-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4 backdrop-blur-xs"
+          onClick={() => setShowGuestLimitModal(false)}
+        >
+          <div
+            className="relative w-full max-w-md rounded-2xl border border-border bg-surface p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              aria-label="Close modal"
+              onClick={() => setShowGuestLimitModal(false)}
+              className="absolute right-4 top-4 rounded-md p-1 text-ink-muted transition-colors hover:bg-canvas-muted hover:text-ink"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-700">
+              <Lock className="h-5 w-5" />
+            </div>
+
+            <h3
+              id="guest-limit-modal-title"
+              className="mt-4 text-lg font-semibold tracking-tight text-ink"
+            >
+              You&apos;ve used your 2 free demo QRs
+            </h3>
+            <p className="mt-2 text-sm leading-relaxed text-ink-muted">
+              Sign in free to create up to 10 QRs, save them to your Dashboard,
+              and track live worker inspections.
+            </p>
+
+            <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
+              <button
+                type="button"
+                onClick={() => setShowGuestLimitModal(false)}
+                className="inline-flex min-h-10 items-center justify-center rounded-lg border border-border bg-surface px-4 text-sm font-medium text-ink transition-colors hover:bg-canvas-muted"
+              >
+                Maybe later
+              </button>
+              <Link
+                href="/login?next=/"
+                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-action-green px-4 text-sm font-semibold text-white transition-opacity hover:opacity-95"
+              >
+                Sign In Free
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

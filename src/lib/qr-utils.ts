@@ -1,5 +1,6 @@
 import {
   FREE_QR_LIMIT,
+  GUEST_DEMO_QR_LIMIT,
   isPaidPlan,
   resolveEffectivePlan,
 } from "@/lib/billing/constants";
@@ -13,6 +14,73 @@ const SHORT_CODE_ALPHABET =
 const LOCAL_STORAGE_KEY = "fastcc_local_qr_records_v1";
 const LOCAL_STEPS_STORAGE_KEY = "fastcc_local_sop_steps_v1";
 const LOCAL_LOGS_STORAGE_KEY = "fastcc_local_inspection_logs_v1";
+export const GUEST_DEMO_STORAGE_KEY = "fastcc_guest_qr_count_v1";
+
+export function getGuestDemoQrCount(): number {
+  if (typeof window === "undefined") return 0;
+  try {
+    const raw = window.localStorage.getItem(GUEST_DEMO_STORAGE_KEY);
+    const parsed = raw ? Number.parseInt(raw, 10) : 0;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function setGuestDemoQrCount(count: number): void {
+  if (typeof window === "undefined") return;
+  try {
+    const normalized = Math.max(0, Math.floor(count));
+    window.localStorage.setItem(GUEST_DEMO_STORAGE_KEY, String(normalized));
+  } catch {
+    // Ignore storage quota or privacy-mode errors.
+  }
+}
+
+async function consumeGuestDemoQuota(): Promise<{
+  allowed: boolean;
+  used: number;
+}> {
+  const localCount = getGuestDemoQrCount();
+  if (localCount >= GUEST_DEMO_QR_LIMIT) {
+    return { allowed: false, used: localCount };
+  }
+
+  if (typeof window === "undefined" || typeof fetch === "undefined") {
+    const next = localCount + 1;
+    setGuestDemoQrCount(next);
+    return { allowed: true, used: next };
+  }
+
+  try {
+    const res = await fetch("/api/qr/guest-quota", {
+      method: "POST",
+      credentials: "same-origin",
+    });
+    const data = (await res.json().catch(() => null)) as {
+      allowed?: boolean;
+      used?: number;
+    } | null;
+
+    if (res.status === 429 || data?.allowed === false) {
+      const serverUsed =
+        typeof data?.used === "number" ? data.used : GUEST_DEMO_QR_LIMIT;
+      const synced = Math.max(localCount, serverUsed);
+      setGuestDemoQrCount(synced);
+      return { allowed: false, used: synced };
+    }
+
+    const serverUsed =
+      typeof data?.used === "number" ? data.used : localCount + 1;
+    const synced = Math.max(localCount + 1, serverUsed);
+    setGuestDemoQrCount(synced);
+    return { allowed: true, used: synced };
+  } catch {
+    const next = localCount + 1;
+    setGuestDemoQrCount(next);
+    return { allowed: true, used: next };
+  }
+}
 
 export interface TemplatePreset {
   id: string;
@@ -331,6 +399,8 @@ export interface CreateGuestQrResult {
   record: QrCodeRow | null;
   isLocalFallback: boolean;
   blockedByPlanLimit?: boolean;
+  blockedByGuestLimit?: boolean;
+  guestUsedCount?: number;
   notice?: string;
 }
 
@@ -392,6 +462,16 @@ export async function createGuestQrCode(
   };
 
   if (!hasSupabaseEnv()) {
+    const guestQuota = await consumeGuestDemoQuota();
+    if (!guestQuota.allowed) {
+      return {
+        record: null,
+        isLocalFallback: false,
+        blockedByGuestLimit: true,
+        guestUsedCount: guestQuota.used,
+        notice: `You've used your ${GUEST_DEMO_QR_LIMIT} free demo QRs. Sign in free to create up to ${FREE_QR_LIMIT} QRs.`,
+      };
+    }
     saveLocalQrRecord(localFallbackRecord);
     if (steps.length > 0) {
       saveLocalSopSteps(
@@ -402,6 +482,7 @@ export async function createGuestQrCode(
     return {
       record: localFallbackRecord,
       isLocalFallback: true,
+      guestUsedCount: guestQuota.used,
       notice:
         "Supabase env vars not configured locally — running in local preview mode.",
     };
@@ -413,6 +494,21 @@ export async function createGuestQrCode(
       data: { user },
     } = await supabase.auth.getUser();
     const userId = user?.id ?? null;
+
+    let guestUsedCount: number | undefined;
+    if (!userId) {
+      const guestQuota = await consumeGuestDemoQuota();
+      if (!guestQuota.allowed) {
+        return {
+          record: null,
+          isLocalFallback: false,
+          blockedByGuestLimit: true,
+          guestUsedCount: guestQuota.used,
+          notice: `You've used your ${GUEST_DEMO_QR_LIMIT} free demo QRs. Sign in free to create up to ${FREE_QR_LIMIT} QRs.`,
+        };
+      }
+      guestUsedCount = guestQuota.used;
+    }
 
     let showWatermark = true;
     if (userId) {
@@ -522,6 +618,7 @@ export async function createGuestQrCode(
     return {
       record: data,
       isLocalFallback: false,
+      guestUsedCount,
     };
   } catch {
     saveLocalQrRecord(localFallbackRecord);

@@ -269,7 +269,7 @@ export async function generateA4StickerSheetPdf(
       doc.setFont("helvetica", "normal");
       doc.setFontSize(6.5);
       doc.setTextColor(100, 116, 139);
-      doc.text("Powered by FastCC QR", centerX, cellY + cellH - 3.5, {
+      doc.text("Powered by qrfast.cc", centerX, cellY + cellH - 3.5, {
         align: "center",
       });
     }

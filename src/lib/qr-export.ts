@@ -154,6 +154,73 @@ function drawContainedLogo(
   ctx.restore();
 }
 
+function drawFooterBrandingCanvas(
+  ctx: CanvasRenderingContext2D,
+  centerX: number,
+  baselineY: number,
+  color: string,
+  fontSize: number,
+): void {
+  const label = "Powered by qrfast.cc";
+  ctx.save();
+  ctx.font = `600 ${fontSize}px system-ui, -apple-system, sans-serif`;
+  const textWidth = ctx.measureText(label).width;
+  const iconSize = Math.round(fontSize * 0.92);
+  const gap = Math.round(fontSize * 0.35);
+  const totalWidth = iconSize + gap + textWidth;
+  const startX = centerX - totalWidth / 2;
+  const iconY = baselineY - iconSize + Math.round(fontSize * 0.14);
+
+  // Small crisp QR mark
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = Math.max(1.4, fontSize * 0.08);
+  const cell = iconSize * 0.36;
+  ctx.strokeRect(startX, iconY, cell, cell);
+  ctx.strokeRect(startX + iconSize - cell, iconY, cell, cell);
+  ctx.strokeRect(startX, iconY + iconSize - cell, cell, cell);
+  const dot = Math.max(1.5, cell * 0.42);
+  ctx.fillRect(startX + iconSize - cell, iconY + iconSize - cell, dot, dot);
+  ctx.fillRect(
+    startX + iconSize - dot,
+    iconY + iconSize - dot,
+    dot,
+    dot,
+  );
+
+  ctx.textAlign = "left";
+  ctx.fillText(label, startX + iconSize + gap, baselineY);
+  ctx.restore();
+}
+
+function buildFooterBrandingSvg(
+  centerX: number,
+  baselineY: number,
+  color: string,
+  fontSize: number,
+): string {
+  const iconSize = Math.round(fontSize * 0.92);
+  const approxTextWidth = fontSize * 10.6;
+  const gap = Math.round(fontSize * 0.35);
+  const startX = Math.round(centerX - (iconSize + gap + approxTextWidth) / 2);
+  const iconY = Math.round(baselineY - iconSize + fontSize * 0.14);
+  const cell = (iconSize * 0.36).toFixed(1);
+  const far = (iconSize - iconSize * 0.36).toFixed(1);
+  const dot = Math.max(1.4, iconSize * 0.15).toFixed(1);
+  const sw = Math.max(1.2, fontSize * 0.08).toFixed(1);
+
+  return `<g fill="none" stroke="${color}" stroke-width="${sw}">
+    <rect x="${startX}" y="${iconY}" width="${cell}" height="${cell}" rx="1"/>
+    <rect x="${startX + Number(far)}" y="${iconY}" width="${cell}" height="${cell}" rx="1"/>
+    <rect x="${startX}" y="${iconY + Number(far)}" width="${cell}" height="${cell}" rx="1"/>
+  </g>
+  <g fill="${color}">
+    <rect x="${startX + Number(far)}" y="${iconY + Number(far)}" width="${dot}" height="${dot}"/>
+    <rect x="${startX + iconSize - Number(dot)}" y="${iconY + iconSize - Number(dot)}" width="${dot}" height="${dot}"/>
+    <text x="${startX + iconSize + gap}" y="${baselineY}" text-anchor="start" font-family="system-ui, -apple-system, sans-serif" font-size="${fontSize}" font-weight="600" fill="${color}">Powered by qrfast.cc</text>
+  </g>`;
+}
+
 /** Generates a crisp SVG string for a QR code with ECC level H. */
 export async function generateQrSvgString(
   qrUrl: string,
@@ -351,13 +418,12 @@ export async function downloadStickerPng(
   ctx.drawImage(qrCanvas, qrX, qrY);
 
   if (config.showWatermark) {
-    ctx.fillStyle = "#475569";
-    ctx.font = `600 ${config.preset === "a4-poster" ? 20 : 16}px system-ui, -apple-system, sans-serif`;
-    ctx.textAlign = "center";
-    ctx.fillText(
-      "Powered by FastCC QR",
+    drawFooterBrandingCanvas(
+      ctx,
       w / 2,
       qrY + qrSize + (config.preset === "a4-poster" ? 16 : 12),
+      "#475569",
+      config.preset === "a4-poster" ? 20 : 16,
     );
   }
   ctx.restore();
@@ -513,11 +579,20 @@ export async function downloadThemedLabelPng(
 
   if (config.theme === "classic") {
     const size = 1024;
+    const footerBand = showWatermark ? 64 : 0;
+    const qrCanvas = document.createElement("canvas");
+    await drawQrToCanvas(qrCanvas, config.qrUrl, size, dotStyle);
+
     const canvas = document.createElement("canvas");
-    await drawQrToCanvas(canvas, config.qrUrl, size, dotStyle);
-    if (config.logoSrc) {
-      const ctx = canvas.getContext("2d");
-      if (ctx) {
+    canvas.width = size;
+    canvas.height = size + footerBand;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(qrCanvas, 0, 0);
+
+      if (config.logoSrc) {
         try {
           const img = await loadImage(config.logoSrc);
           drawContainedLogo(ctx, img, 0, 0, size, 12);
@@ -525,7 +600,12 @@ export async function downloadThemedLabelPng(
           // Ignore logo load failures.
         }
       }
+
+      if (showWatermark) {
+        drawFooterBrandingCanvas(ctx, size / 2, size + 36, "#64748B", 26);
+      }
     }
+
     const blob = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob((b) => resolve(b), "image/png"),
     );
@@ -614,9 +694,7 @@ export async function downloadThemedLabelPng(
     ctx.fillText(subtitleText, w / 2, captionBaseY + 54, cardW - 120);
 
     if (showWatermark) {
-      ctx.fillStyle = "#64748B";
-      ctx.font = "600 24px system-ui, -apple-system, sans-serif";
-      ctx.fillText("Powered by FastCC QR", w / 2, pad + cardH - 42);
+      drawFooterBrandingCanvas(ctx, w / 2, pad + cardH - 42, "#64748B", 24);
     }
   } else if (config.theme === "equipment-inspection") {
     const pad = 48;
@@ -698,9 +776,13 @@ export async function downloadThemedLabelPng(
     ctx.fillText(metaLine, w / 2, cy + 16, cardW - 140);
 
     if (showWatermark) {
-      ctx.fillStyle = "rgba(255,255,255,0.75)";
-      ctx.font = "600 22px system-ui, -apple-system, sans-serif";
-      ctx.fillText("Powered by FastCC QR", w / 2, pad + cardH - 36);
+      drawFooterBrandingCanvas(
+        ctx,
+        w / 2,
+        pad + cardH - 36,
+        "rgba(255,255,255,0.82)",
+        22,
+      );
     }
   } else if (config.theme === "horizontal-card") {
     const pad = 56;
@@ -797,10 +879,13 @@ export async function downloadThemedLabelPng(
     }
 
     if (showWatermark) {
-      ctx.fillStyle = "#64748B";
-      ctx.font = "600 22px system-ui, -apple-system, sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText("Powered by FastCC QR", qrX + qrSize / 2, qrY + qrSize + 52);
+      drawFooterBrandingCanvas(
+        ctx,
+        qrX + qrSize / 2,
+        qrY + qrSize + 52,
+        "#64748B",
+        22,
+      );
     }
   }
 
@@ -864,7 +949,7 @@ export async function downloadStickerSvg(
 
   const watermarkBand = config.showWatermark ? 20 : 0;
   const watermarkSvg = config.showWatermark
-    ? `<text x="${w / 2}" y="${qrY + qrSize + 10}" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="600" fill="#475569">Powered by FastCC QR</text>`
+    ? buildFooterBrandingSvg(w / 2, qrY + qrSize + 10, "#475569", 11)
     : "";
 
   const svg = `<?xml version="1.0" encoding="UTF-8"?>
@@ -880,6 +965,151 @@ export async function downloadStickerSvg(
   ${watermarkSvg}
   <text x="${w / 2}" y="${qrY + qrSize + watermarkBand + 32}" text-anchor="middle" font-family="ui-monospace, monospace" font-size="18" font-weight="700" fill="#0F172A">ID: ${escapeXml(config.shortCode)}</text>
 </svg>`;
+
+  const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+  triggerDownload(blob, filename);
+}
+
+/** Generates and downloads a themed QR label card as a crisp vector SVG. */
+export async function downloadThemedLabelSvg(
+  config: ThemedLabelExportConfig,
+  filename: string,
+): Promise<void> {
+  const colorOpt = getQrThemeColorOption(
+    config.themeColor ?? DEFAULT_QR_THEME_COLOR,
+  );
+  const titleText = config.title.trim() || "Operations SOP";
+  const subtitleText = config.subtitle?.trim() || "Scan for SOP & Logs";
+  const folderText = config.folder?.trim() || "";
+  const scheduleText = config.scheduleLabel?.trim() || "";
+  const showWatermark = Boolean(config.showWatermark);
+  const cleanFolder =
+    folderText && folderText.toLowerCase() !== "unassigned" ? folderText : "";
+
+  const rawQrSvg = await generateQrSvgString(config.qrUrl, 512);
+  const innerSvgMatch = rawQrSvg.match(/<svg[^>]*>([\s\S]*?)<\/svg>/i);
+  const viewBoxMatch = rawQrSvg.match(/viewBox="([^"]+)"/i);
+  const qrInner = innerSvgMatch ? innerSvgMatch[1] : "";
+  const qrViewBox = viewBoxMatch ? viewBoxMatch[1] : "0 0 512 512";
+
+  if (config.theme === "classic") {
+    const size = 512;
+    const footerH = showWatermark ? 32 : 0;
+    const h = size + footerH;
+    const footerSvg = showWatermark
+      ? buildFooterBrandingSvg(size / 2, size + 18, "#64748B", 13)
+      : "";
+    const svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${h}" viewBox="0 0 ${size} ${h}">
+  <rect width="${size}" height="${h}" fill="#FFFFFF"/>
+  <svg x="0" y="0" width="${size}" height="${size}" viewBox="${qrViewBox}">
+    ${qrInner}
+  </svg>
+  ${footerSvg}
+</svg>`;
+    const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+    triggerDownload(blob, filename);
+    return;
+  }
+
+  let svg = "";
+
+  if (config.theme === "simple-tag") {
+    const w = 600;
+    const h = 800;
+    const pad = 24;
+    const cardW = w - pad * 2;
+    const cardH = h - pad * 2;
+    const headerH = 130;
+    const qrSize = 370;
+    const qrX = Math.round((w - qrSize) / 2);
+    const qrY = pad + headerH + 42;
+    const line1 = cleanFolder || scheduleText || "Standard Operating Procedure";
+    const footerSvg = showWatermark
+      ? buildFooterBrandingSvg(w / 2, pad + cardH - 22, "#64748B", 13)
+      : "";
+
+    svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+  <rect width="${w}" height="${h}" fill="#FFFFFF"/>
+  <rect x="${pad}" y="${pad}" width="${cardW}" height="${cardH}" rx="18" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="2"/>
+  <clipPath id="simple-tag-clip"><rect x="${pad}" y="${pad}" width="${cardW}" height="${cardH}" rx="18"/></clipPath>
+  <rect x="${pad}" y="${pad}" width="${cardW}" height="${headerH}" fill="${colorOpt.hex}" clip-path="url(#simple-tag-clip)"/>
+  <text x="${w / 2}" y="${pad + 64}" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="25" font-weight="700" fill="#FFFFFF">${escapeXml(titleText.slice(0, 42))}</text>
+  <text x="${w / 2}" y="${pad + headerH - 18}" text-anchor="middle" font-family="ui-monospace, monospace" font-size="13" font-weight="600" fill="#FFFFFF" fill-opacity="0.88">ID: ${escapeXml(config.shortCode)}</text>
+  <svg x="${qrX}" y="${qrY}" width="${qrSize}" height="${qrSize}" viewBox="${qrViewBox}">
+    ${qrInner}
+  </svg>
+  <text x="${w / 2}" y="${qrY + qrSize + 42}" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="700" fill="#0F172A">${escapeXml(line1.slice(0, 46))}</text>
+  <text x="${w / 2}" y="${qrY + qrSize + 68}" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="15" font-weight="500" fill="#475569">${escapeXml(subtitleText.slice(0, 52))}</text>
+  ${footerSvg}
+</svg>`;
+  } else if (config.theme === "equipment-inspection") {
+    const w = 600;
+    const h = 800;
+    const pad = 24;
+    const cardW = w - pad * 2;
+    const cardH = h - pad * 2;
+    const qrBoxPad = 24;
+    const qrSize = 360;
+    const qrBoxSize = qrSize + qrBoxPad * 2;
+    const qrBoxX = Math.round((w - qrBoxSize) / 2);
+    const qrBoxY = pad + 115;
+    const metaParts = [cleanFolder, scheduleText].filter(Boolean);
+    const metaLine = metaParts.length > 0 ? metaParts.join("  •  ") : subtitleText;
+    const footerSvg = showWatermark
+      ? buildFooterBrandingSvg(w / 2, pad + cardH - 18, "#E2E8F0", 12)
+      : "";
+
+    svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+  <rect width="${w}" height="${h}" fill="#FFFFFF"/>
+  <rect x="${pad}" y="${pad}" width="${cardW}" height="${cardH}" rx="24" fill="${colorOpt.hex}"/>
+  <text x="${w / 2}" y="${pad + 60}" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="22" font-weight="800" fill="#FFFFFF">EQUIPMENT INSPECTION</text>
+  <text x="${w / 2}" y="${pad + 86}" text-anchor="middle" font-family="ui-monospace, monospace" font-size="13" font-weight="600" fill="#FFFFFF" fill-opacity="0.85">ASSET ID: ${escapeXml(config.shortCode)}</text>
+  <rect x="${qrBoxX}" y="${qrBoxY}" width="${qrBoxSize}" height="${qrBoxSize}" rx="18" fill="#FFFFFF"/>
+  <svg x="${qrBoxX + qrBoxPad}" y="${qrBoxY + qrBoxPad}" width="${qrSize}" height="${qrSize}" viewBox="${qrViewBox}">
+    ${qrInner}
+  </svg>
+  <text x="${w / 2}" y="${qrBoxY + qrBoxSize + 48}" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="24" font-weight="700" fill="#FFFFFF">${escapeXml(titleText.slice(0, 38))}</text>
+  <text x="${w / 2}" y="${qrBoxY + qrBoxSize + 78}" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="15" font-weight="500" fill="#FFFFFF" fill-opacity="0.9">${escapeXml(metaLine.slice(0, 50))}</text>
+  ${footerSvg}
+</svg>`;
+  } else {
+    // horizontal-card
+    const w = 800;
+    const h = 480;
+    const pad = 28;
+    const cardW = w - pad * 2;
+    const cardH = h - pad * 2;
+    const qrSize = 310;
+    const qrX = pad + cardW - qrSize - 40;
+    const qrY = Math.round((h - qrSize) / 2);
+    const leftX = pad + 48;
+    const pillText = cleanFolder ? cleanFolder.toUpperCase() : "ASSET / SOP LABEL";
+    const footerSvg = showWatermark
+      ? buildFooterBrandingSvg(qrX + qrSize / 2, qrY + qrSize + 28, "#64748B", 11)
+      : "";
+
+    svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+  <rect width="${w}" height="${h}" fill="#FFFFFF"/>
+  <rect x="${pad}" y="${pad}" width="${cardW}" height="${cardH}" rx="18" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="2"/>
+  <clipPath id="horiz-clip"><rect x="${pad}" y="${pad}" width="${cardW}" height="${cardH}" rx="18"/></clipPath>
+  <rect x="${pad}" y="${pad}" width="17" height="${cardH}" fill="${colorOpt.hex}" clip-path="url(#horiz-clip)"/>
+  <rect x="${leftX}" y="${pad + 55}" width="210" height="29" rx="7" fill="${colorOpt.tintHex}"/>
+  <text x="${leftX + 12}" y="${pad + 74}" font-family="ui-monospace, monospace" font-size="12" font-weight="700" fill="${colorOpt.hex}">${escapeXml(pillText.slice(0, 26))}</text>
+  <text x="${leftX}" y="${pad + 130}" font-family="system-ui, -apple-system, sans-serif" font-size="28" font-weight="700" fill="#0F172A">${escapeXml(titleText.slice(0, 28))}</text>
+  <text x="${leftX}" y="${pad + 170}" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="500" fill="#475569">${escapeXml(subtitleText.slice(0, 38))}</text>
+  <text x="${leftX}" y="${pad + cardH - 55}" font-family="ui-monospace, monospace" font-size="16" font-weight="700" fill="#0F172A">ID: ${escapeXml(config.shortCode)}</text>
+  ${scheduleText ? `<text x="${leftX}" y="${pad + cardH - 32}" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="${colorOpt.hex}">${escapeXml(scheduleText)}</text>` : ""}
+  <rect x="${qrX - 12}" y="${qrY - 12}" width="${qrSize + 24}" height="${qrSize + 24}" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <svg x="${qrX}" y="${qrY}" width="${qrSize}" height="${qrSize}" viewBox="${qrViewBox}">
+    ${qrInner}
+  </svg>
+  ${footerSvg}
+</svg>`;
+  }
 
   const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
   triggerDownload(blob, filename);
