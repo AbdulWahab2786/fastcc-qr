@@ -51,6 +51,14 @@ export function BulkPrintModal({
   const [footerLabel, setFooterLabel] = useState("SCAN FOR SOP & LOGS");
   const [isGenerating, setIsGenerating] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
+
+  if (isOpen !== prevIsOpen) {
+    setPrevIsOpen(isOpen);
+    if (!isOpen) {
+      setErrorMessage(null);
+    }
+  }
 
   useEffect(() => {
     if (!isOpen) return;
@@ -222,17 +230,27 @@ export function BulkPrintModal({
           </div>
 
           {/* Live Preview Summary */}
-          <div className="rounded-lg border border-border bg-canvas-muted/60 px-3.5 py-2.5">
+          <div className="space-y-1.5 rounded-lg border border-border bg-canvas-muted/60 px-3.5 py-2.5">
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="font-medium text-ink">
-                {qrCount} {qrCount === 1 ? "QR" : "QRs"} selected &rarr;{" "}
-                {pageCount} A4 {pageCount === 1 ? "page" : "pages"} ({density}{" "}
-                per page)
+                {qrCount} {qrCount === 1 ? "Machine QR" : "Machine QRs"}{" "}
+                selected &rarr; {pageCount} A4{" "}
+                {pageCount === 1 ? "page" : "pages"} ({density} per page)
               </span>
               <span className="font-mono text-[11px] text-ink-muted">
                 {plan === "free" ? "Free watermark" : "Unbranded"}
               </span>
             </div>
+            {qrCount > 0 ? (
+              <p className="truncate text-[11px] text-ink-muted">
+                Stickers:{" "}
+                {selectedQrs
+                  .slice(0, 3)
+                  .map((qr) => qr.title || qr.short_code)
+                  .join(", ")}
+                {qrCount > 3 ? ` + ${qrCount - 3} more` : ""}
+              </p>
+            ) : null}
           </div>
 
           {errorMessage ? (

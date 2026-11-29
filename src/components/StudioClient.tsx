@@ -1,27 +1,43 @@
 "use client";
 
-import { useEffect, useMemo, useState, useSyncExternalStore, type ChangeEvent } from "react";
-import Link from "next/link";
 import {
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ChangeEvent,
+} from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  AlertCircle,
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
   Calendar,
-  ClipboardList,
-  Download,
-  FileText,
-  Loader2,
-  Printer,
-  Copy,
   Check,
-  ImagePlus,
+  CheckCircle2,
+  ClipboardList,
+  Clock,
+  Copy,
+  Download,
   ExternalLink,
-  AlertCircle,
+  FileText,
+  Folder,
+  ImagePlus,
+  LayoutGrid,
   LayoutTemplate,
+  Link2,
+  Loader2,
   Lock,
   MessageCircle,
-  Folder,
-  Clock,
-  LayoutGrid,
+  Palette,
+  Plus,
+  Printer,
+  Save,
+  Trash2,
+  X,
 } from "lucide-react";
 import { QrCodePreview } from "@/components/QrCodePreview";
 import {
@@ -49,6 +65,7 @@ import {
   downloadStickerPng,
   downloadStickerSvg,
   downloadThemedLabelPng,
+  downloadThemedLabelSvg,
   type StudioLayoutPreset,
 } from "@/lib/qr-export";
 import {
@@ -60,21 +77,26 @@ import {
 import {
   EMPTY_FOLDER_SUGGESTIONS,
   getDemoQrRecord,
+  getDemoSopSteps,
   getLocalFolderSuggestions,
   getLocalInspectionLogs,
   getLocalQrRecord,
+  getLocalSopSteps,
   getQrFolder,
   getQrFolderRaw,
   getQrScanUrl,
   saveLocalQrRecord,
+  saveLocalSopSteps,
 } from "@/lib/qr-utils";
 import { createClient } from "@/lib/supabase/client";
+import type { PaperFormField, VideoSopChecklistItem } from "@/types/ai";
 import type { Json, PlanTier } from "@/types/database";
-import type { InspectionLogRow, QrCodeRow } from "@/types/qr";
+import type { InspectionLogRow, QrCodeRow, SopStepRow } from "@/types/qr";
 
 interface StudioClientProps {
   routeId: string;
   initialRecord: QrCodeRow | null;
+  initialSteps?: SopStepRow[];
   supabaseConfigured: boolean;
   isAuthenticated: boolean;
   userPlan: PlanTier | null;
@@ -83,6 +105,30 @@ interface StudioClientProps {
 }
 
 type LogoMode = "fastcc" | "custom" | "none";
+type StudioTab = "sop" | "design" | "folder";
+
+interface EditableSopStep {
+  localKey: string;
+  id: string | null;
+  title: string;
+  instruction: string;
+  isCritical: boolean;
+  timestampSec: number | null;
+  originalTitle: string;
+  originalInstruction: string;
+  translationsJson: Json;
+}
+
+interface EditablePaperField {
+  id: string;
+  label: string;
+  originalLabel: string;
+  type: PaperFormField["type"];
+  required: boolean;
+  translations: Record<string, string>;
+}
+
+const DEFAULT_SUBTITLE = "Scan for Hindi/English Steps";
 
 const LAYOUT_PRESETS: {
   id: StudioLayoutPreset;
@@ -106,8 +152,19 @@ const LAYOUT_PRESETS: {
   },
 ];
 
+const STUDIO_TABS: readonly {
+  id: StudioTab;
+  label: string;
+  icon: typeof ClipboardList;
+}[] = [
+  { id: "sop", label: "SOP & Details", icon: ClipboardList },
+  { id: "design", label: "Design & Logo", icon: Palette },
+  { id: "folder", label: "Folder & Alerts", icon: Folder },
+];
+
 const subscribeNoop = () => () => {};
 const EMPTY_INSPECTION_LOGS: InspectionLogRow[] = [];
+const EMPTY_SOP_STEPS: SopStepRow[] = [];
 
 function isConfigObject(
   value: unknown,
@@ -122,22 +179,179 @@ function extractManagerWhatsapp(config: Json): string {
     : "";
 }
 
+function extractLabelSubtitle(config: Json): string {
+  if (!isConfigObject(config)) return DEFAULT_SUBTITLE;
+  return typeof config.label_subtitle === "string" &&
+    config.label_subtitle.trim()
+    ? config.label_subtitle
+    : DEFAULT_SUBTITLE;
+}
+
+function extractUrlTarget(record: QrCodeRow): string {
+  if (isConfigObject(record.config_json)) {
+    if (
+      typeof record.config_json.url === "string" &&
+      record.config_json.url.trim()
+    ) {
+      return record.config_json.url.trim();
+    }
+    if (
+      typeof record.config_json.fileUrl === "string" &&
+      record.config_json.fileUrl.trim()
+    ) {
+      return record.config_json.fileUrl.trim();
+    }
+  }
+  return record.description?.trim() ?? "";
+}
+
+function extractSummary(record: QrCodeRow): string {
+  if (isConfigObject(record.config_json)) {
+    if (
+      typeof record.config_json.summary === "string" &&
+      record.config_json.summary.trim()
+    ) {
+      return record.config_json.summary.trim();
+    }
+  }
+  return record.description?.trim() ?? "";
+}
+
+function extractChecklist(config: Json): VideoSopChecklistItem[] {
+  if (!isConfigObject(config) || !Array.isArray(config.checklist)) {
+    return [];
+  }
+  return config.checklist.filter(isConfigObject).map((item) => ({
+    label:
+      typeof item.label === "string" && item.label.trim()
+        ? item.label.trim()
+        : "",
+    required: typeof item.required === "boolean" ? item.required : true,
+  }));
+}
+
+function extractPaperFields(config: Json): EditablePaperField[] {
+  if (!isConfigObject(config) || !Array.isArray(config.fields)) {
+    return [];
+  }
+  return config.fields.filter(isConfigObject).map((item, idx) => {
+    const rawType = item.type;
+    const type: PaperFormField["type"] =
+      rawType === "pass_fail" ||
+      rawType === "text" ||
+      rawType === "number" ||
+      rawType === "photo"
+        ? rawType
+        : "pass_fail";
+
+    const translations: Record<string, string> = {};
+    if (isConfigObject(item.translations)) {
+      for (const [langKey, val] of Object.entries(item.translations)) {
+        if (typeof val === "string" && val.trim()) {
+          translations[langKey] = val.trim();
+        }
+      }
+    }
+
+    const label =
+      typeof item.label === "string" && item.label.trim()
+        ? item.label.trim()
+        : `Check ${idx + 1}`;
+
+    return {
+      id:
+        typeof item.id === "string" && item.id.trim()
+          ? item.id.trim()
+          : `field_${idx + 1}`,
+      label,
+      originalLabel: label,
+      type,
+      required: typeof item.required === "boolean" ? item.required : true,
+      translations,
+    };
+  });
+}
+
+function toEditableSteps(steps: readonly SopStepRow[]): EditableSopStep[] {
+  return steps.map((step, index) => ({
+    localKey: step.id || `step-${index + 1}`,
+    id: step.id || null,
+    title: step.title,
+    instruction: step.instruction ?? "",
+    isCritical: Boolean(step.is_critical),
+    timestampSec: step.timestamp_sec ?? null,
+    originalTitle: step.title,
+    originalInstruction: step.instruction ?? "",
+    translationsJson: step.translations_json ?? {},
+  }));
+}
+
+function serializeEditableSteps(steps: readonly EditableSopStep[]): string {
+  return JSON.stringify(
+    steps.map((step) => ({
+      title: step.title.trim(),
+      instruction: step.instruction.trim(),
+      isCritical: step.isCritical,
+    })),
+  );
+}
+
+function normalizeDestinationUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+}
+
 export function StudioClient({
   routeId,
   initialRecord,
+  initialSteps = EMPTY_SOP_STEPS,
   supabaseConfigured,
   isAuthenticated,
   userPlan,
   currentUserId,
   existingFolders = [],
 }: StudioClientProps) {
+  const router = useRouter();
+
   const localRecord = useSyncExternalStore(
     subscribeNoop,
     () => (initialRecord ? null : getLocalQrRecord(routeId)),
     () => null,
   );
 
-  const record = initialRecord ?? localRecord ?? getDemoQrRecord(routeId);
+  const localSteps = useSyncExternalStore(
+    subscribeNoop,
+    () => {
+      if (initialRecord) return EMPTY_SOP_STEPS;
+      const key = localRecord?.short_code ?? routeId;
+      const stored = getLocalSopSteps(key);
+      if (stored.length > 0) return stored;
+      if (!localRecord && routeId === "demo") return getDemoSopSteps();
+      return EMPTY_SOP_STEPS;
+    },
+    () => EMPTY_SOP_STEPS,
+  );
+
+  const [savedRecordOverride, setSavedRecordOverride] =
+    useState<QrCodeRow | null>(null);
+  const [savedStepsOverride, setSavedStepsOverride] = useState<
+    SopStepRow[] | null
+  >(null);
+
+  const baseRecord = initialRecord ?? localRecord ?? getDemoQrRecord(routeId);
+  const record = savedRecordOverride ?? baseRecord;
+  const baseSteps =
+    initialSteps.length > 0
+      ? initialSteps
+      : localSteps.length > 0
+        ? localSteps
+        : !initialRecord && !localRecord && baseRecord.type === "video_sop"
+          ? getDemoSopSteps()
+          : EMPTY_SOP_STEPS;
+  const activeSteps = savedStepsOverride ?? baseSteps;
+
   const isLocalFallback = !initialRecord;
   const isDemoFallback = !initialRecord && !localRecord;
   const safeShortCode = record.short_code || routeId || "demo";
@@ -148,30 +362,43 @@ export function StudioClient({
       currentUserId === record.user_id &&
       !isLocalFallback,
   );
-  const canPersistAlertSettings =
-    isOwner || (isLocalFallback && !isDemoFallback);
+  const canPersistChanges = isOwner || (isLocalFallback && !isDemoFallback);
+  const isUrlQr =
+    record.type === "url" ||
+    (record.type === "standard" && record.category === "url");
 
+  const [activeTab, setActiveTab] = useState<StudioTab>("sop");
   const [preset, setPreset] = useState<StudioLayoutPreset>("equipment-plate");
+
+  // Editable SOP & Details fields (override-based so SSR/localStorage hydration stays clean)
   const [headerTitleOverride, setHeaderTitleOverride] = useState<string | null>(
     null,
   );
-  const headerTitle = headerTitleOverride ?? (record.title || "Operations SOP");
-  const [subtitle, setSubtitle] = useState<string>(
-    "Scan for Hindi/English Steps",
+  const [subtitleOverride, setSubtitleOverride] = useState<string | null>(null);
+  const [urlTargetOverride, setUrlTargetOverride] = useState<string | null>(
+    null,
   );
-  const initialManagerWhatsapp = extractManagerWhatsapp(record.config_json);
+  const [categoryOverride, setCategoryOverride] = useState<string | null>(null);
+  const [summaryOverride, setSummaryOverride] = useState<string | null>(null);
+  const [stepsOverride, setStepsOverride] = useState<EditableSopStep[] | null>(
+    null,
+  );
+  const [checklistOverride, setChecklistOverride] = useState<
+    VideoSopChecklistItem[] | null
+  >(null);
+  const [paperFieldsOverride, setPaperFieldsOverride] = useState<
+    EditablePaperField[] | null
+  >(null);
+
+  // Editable Folder, Schedule & Alert fields
+  const [folderOverride, setFolderOverride] = useState<string | null>(null);
+  const [scheduleOverride, setScheduleOverride] =
+    useState<InspectionSchedule | null>(null);
   const [managerWhatsappOverride, setManagerWhatsappOverride] = useState<
     string | null
   >(null);
-  const managerWhatsapp = managerWhatsappOverride ?? initialManagerWhatsapp;
-  const initialFolder = getQrFolderRaw(record);
-  const [folderOverride, setFolderOverride] = useState<string | null>(null);
-  const folderValue = folderOverride ?? initialFolder;
-  const initialSchedule = getQrSchedule(record);
-  const [scheduleOverride, setScheduleOverride] =
-    useState<InspectionSchedule | null>(null);
-  const inspectionSchedule = scheduleOverride ?? initialSchedule;
-  const initialThemeConfig = extractLabelThemeFromConfig(record.config_json);
+
+  // Editable Design & Logo fields
   const [labelThemeOverride, setLabelThemeOverride] =
     useState<QrLabelThemeId | null>(null);
   const [themeColorOverride, setThemeColorOverride] =
@@ -179,24 +406,60 @@ export function StudioClient({
   const [dotStyleOverride, setDotStyleOverride] = useState<QrDotStyle | null>(
     null,
   );
+
+  const initialTitle = record.title || "Operations SOP";
+  const initialSubtitle = extractLabelSubtitle(record.config_json);
+  const initialUrlTarget = extractUrlTarget(record);
+  const initialCategory = record.category || "Operations";
+  const initialSummary = extractSummary(record);
+  const initialEditableSteps = useMemo(
+    () => toEditableSteps(activeSteps),
+    [activeSteps],
+  );
+  const initialChecklist = useMemo(
+    () => extractChecklist(record.config_json),
+    [record.config_json],
+  );
+  const initialPaperFields = useMemo(
+    () => extractPaperFields(record.config_json),
+    [record.config_json],
+  );
+  const initialFolder = getQrFolderRaw(record);
+  const initialSchedule = getQrSchedule(record);
+  const initialManagerWhatsapp = extractManagerWhatsapp(record.config_json);
+  const initialThemeConfig = extractLabelThemeFromConfig(record.config_json);
+
+  const headerTitle = headerTitleOverride ?? initialTitle;
+  const subtitle = subtitleOverride ?? initialSubtitle;
+  const urlTarget = urlTargetOverride ?? initialUrlTarget;
+  const category = categoryOverride ?? initialCategory;
+  const summary = summaryOverride ?? initialSummary;
+  const editableSteps = stepsOverride ?? initialEditableSteps;
+  const editableChecklist = checklistOverride ?? initialChecklist;
+  const editablePaperFields = paperFieldsOverride ?? initialPaperFields;
+  const folderValue = folderOverride ?? initialFolder;
+  const inspectionSchedule = scheduleOverride ?? initialSchedule;
+  const managerWhatsapp = managerWhatsappOverride ?? initialManagerWhatsapp;
   const labelTheme = labelThemeOverride ?? initialThemeConfig.labelTheme;
   const themeColor = themeColorOverride ?? initialThemeConfig.themeColor;
   const dotStyle = dotStyleOverride ?? initialThemeConfig.dotStyle;
+
   const activeFolderLabel =
     folderValue.trim() && folderValue.trim().toLowerCase() !== "unassigned"
       ? folderValue.trim()
       : getQrFolder(record);
+
   const localFolderSuggestions = useSyncExternalStore(
     subscribeNoop,
     getLocalFolderSuggestions,
     () => EMPTY_FOLDER_SUGGESTIONS,
   );
   const [savedFolders, setSavedFolders] = useState<string[]>([]);
-  const [savingAlertSettings, setSavingAlertSettings] = useState(false);
-  const [labelSavedNotice, setLabelSavedNotice] = useState(false);
-  const [labelSaveError, setLabelSaveError] = useState<string | null>(null);
-  const [alertSavedNotice, setAlertSavedNotice] = useState(false);
-  const [alertSaveError, setAlertSaveError] = useState<string | null>(null);
+  const [newChecklistLabel, setNewChecklistLabel] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveToast, setSaveToast] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
   const [logoMode, setLogoMode] = useState<LogoMode>("fastcc");
   const [customLogoDataUrl, setCustomLogoDataUrl] = useState<string | null>(
     null,
@@ -220,6 +483,90 @@ export function StudioClient({
     text: string;
     tone: "info" | "error";
   } | null>(null);
+
+  const stepsDirty = useMemo(
+    () =>
+      stepsOverride !== null &&
+      serializeEditableSteps(stepsOverride) !==
+        serializeEditableSteps(initialEditableSteps),
+    [stepsOverride, initialEditableSteps],
+  );
+
+  const hasUnsavedChanges = useMemo(() => {
+    if (headerTitle.trim() !== initialTitle.trim()) return true;
+    if (subtitle.trim() !== initialSubtitle.trim()) return true;
+    if (isUrlQr) {
+      if (
+        normalizeDestinationUrl(urlTarget) !==
+        normalizeDestinationUrl(initialUrlTarget)
+      ) {
+        return true;
+      }
+    } else {
+      if (category.trim() !== initialCategory.trim()) return true;
+      if (summary.trim() !== initialSummary.trim()) return true;
+      if (stepsDirty) return true;
+      if (
+        JSON.stringify(editableChecklist) !== JSON.stringify(initialChecklist)
+      ) {
+        return true;
+      }
+      if (
+        JSON.stringify(
+          editablePaperFields.map((f) => ({
+            id: f.id,
+            label: f.label.trim(),
+            required: f.required,
+          })),
+        ) !==
+        JSON.stringify(
+          initialPaperFields.map((f) => ({
+            id: f.id,
+            label: f.label.trim(),
+            required: f.required,
+          })),
+        )
+      ) {
+        return true;
+      }
+    }
+    if (folderValue.trim() !== initialFolder.trim()) return true;
+    if (inspectionSchedule !== initialSchedule) return true;
+    if (managerWhatsapp.trim() !== initialManagerWhatsapp.trim()) return true;
+    if (labelTheme !== initialThemeConfig.labelTheme) return true;
+    if (themeColor !== initialThemeConfig.themeColor) return true;
+    if (dotStyle !== initialThemeConfig.dotStyle) return true;
+    return false;
+  }, [
+    headerTitle,
+    initialTitle,
+    subtitle,
+    initialSubtitle,
+    isUrlQr,
+    urlTarget,
+    initialUrlTarget,
+    category,
+    initialCategory,
+    summary,
+    initialSummary,
+    stepsDirty,
+    editableChecklist,
+    initialChecklist,
+    editablePaperFields,
+    initialPaperFields,
+    folderValue,
+    initialFolder,
+    inspectionSchedule,
+    initialSchedule,
+    managerWhatsapp,
+    initialManagerWhatsapp,
+    labelTheme,
+    initialThemeConfig.labelTheme,
+    themeColor,
+    initialThemeConfig.themeColor,
+    dotStyle,
+    initialThemeConfig.dotStyle,
+  ]);
 
   const allLocalLogs = useSyncExternalStore(
     subscribeNoop,
@@ -316,7 +663,7 @@ export function StudioClient({
       ...localFolderSuggestions,
       ...savedFolders,
     ]);
-    const currentTrimmed = folderValue.trim();
+    const currentTrimmed = initialFolder.trim();
     if (
       currentTrimmed &&
       currentTrimmed.toLowerCase() !== "unassigned"
@@ -326,24 +673,159 @@ export function StudioClient({
     return Array.from(combined).sort((a, b) =>
       a.localeCompare(b, undefined, { sensitivity: "base" }),
     );
-  }, [existingFolders, localFolderSuggestions, savedFolders, folderValue]);
+  }, [existingFolders, localFolderSuggestions, savedFolders, initialFolder]);
 
-  async function persistQrDetails(source: "label" | "alert") {
-    if (!canPersistAlertSettings) return;
-    setSavingAlertSettings(true);
-    if (source === "label") {
-      setLabelSavedNotice(false);
-      setLabelSaveError(null);
-    } else {
-      setAlertSavedNotice(false);
-      setAlertSaveError(null);
+  const selectedFolderOption = useMemo(() => {
+    const trimmed = folderValue.trim();
+    if (!trimmed || trimmed.toLowerCase() === "unassigned") {
+      return "";
     }
+    const matched = folderSuggestions.find(
+      (f) => f.toLowerCase() === trimmed.toLowerCase(),
+    );
+    return matched ?? "__custom__";
+  }, [folderValue, folderSuggestions]);
+
+  function clearSaveNotices() {
+    setSaveToast(null);
+    setSaveError(null);
+  }
+
+  function updateStep(
+    index: number,
+    patch: Partial<Pick<EditableSopStep, "title" | "instruction" | "isCritical">>,
+  ) {
+    clearSaveNotices();
+    setStepsOverride((prev) => {
+      const current = prev ?? initialEditableSteps;
+      return current.map((step, idx) =>
+        idx === index ? { ...step, ...patch } : step,
+      );
+    });
+  }
+
+  function addStep() {
+    clearSaveNotices();
+    setStepsOverride((prev) => {
+      const current = prev ?? initialEditableSteps;
+      return [
+        ...current,
+        {
+          localKey: `new-step-${Date.now()}-${current.length + 1}`,
+          id: null,
+          title: "",
+          instruction: "",
+          isCritical: false,
+          timestampSec: null,
+          originalTitle: "",
+          originalInstruction: "",
+          translationsJson: {},
+        },
+      ];
+    });
+  }
+
+  function removeStep(index: number) {
+    clearSaveNotices();
+    setStepsOverride((prev) => {
+      const current = prev ?? initialEditableSteps;
+      return current.filter((_, idx) => idx !== index);
+    });
+  }
+
+  function moveStep(index: number, direction: -1 | 1) {
+    clearSaveNotices();
+    setStepsOverride((prev) => {
+      const current = [...(prev ?? initialEditableSteps)];
+      const targetIndex = index + direction;
+      if (targetIndex < 0 || targetIndex >= current.length) return current;
+      const [moved] = current.splice(index, 1);
+      current.splice(targetIndex, 0, moved);
+      return current;
+    });
+  }
+
+  function addChecklistItem() {
+    const trimmed = newChecklistLabel.trim();
+    if (!trimmed) return;
+    clearSaveNotices();
+    setChecklistOverride((prev) => [
+      ...(prev ?? initialChecklist),
+      { label: trimmed, required: true },
+    ]);
+    setNewChecklistLabel("");
+  }
+
+  function updateChecklistItem(
+    index: number,
+    patch: Partial<VideoSopChecklistItem>,
+  ) {
+    clearSaveNotices();
+    setChecklistOverride((prev) => {
+      const current = prev ?? initialChecklist;
+      return current.map((item, idx) =>
+        idx === index ? { ...item, ...patch } : item,
+      );
+    });
+  }
+
+  function removeChecklistItem(index: number) {
+    clearSaveNotices();
+    setChecklistOverride((prev) => {
+      const current = prev ?? initialChecklist;
+      return current.filter((_, idx) => idx !== index);
+    });
+  }
+
+  function updatePaperField(
+    index: number,
+    patch: Partial<Pick<EditablePaperField, "label" | "required">>,
+  ) {
+    clearSaveNotices();
+    setPaperFieldsOverride((prev) => {
+      const current = prev ?? initialPaperFields;
+      return current.map((field, idx) =>
+        idx === index ? { ...field, ...patch } : field,
+      );
+    });
+  }
+
+  async function handleSaveAll() {
+    clearSaveNotices();
+
+    if (!canPersistChanges) {
+      setSaveError(
+        isAuthenticated
+          ? "Preview only — sign in as the owner of this QR code to save changes."
+          : "Demo preview — sign in and create your own QR to save changes permanently.",
+      );
+      return;
+    }
+
+    const nextTitle = headerTitle.trim() || record.title || "Operations SOP";
+    const normalizedUrl = isUrlQr ? normalizeDestinationUrl(urlTarget) : "";
+    if (isUrlQr && !normalizedUrl) {
+      setSaveError("Destination URL cannot be empty.");
+      setActiveTab("sop");
+      return;
+    }
+
+    setIsSaving(true);
 
     const baseConfig: Record<string, Json | undefined> = isConfigObject(
       record.config_json,
     )
       ? { ...record.config_json }
       : {};
+
+    const trimmedSubtitle = subtitle.trim();
+    if (trimmedSubtitle && trimmedSubtitle !== DEFAULT_SUBTITLE) {
+      baseConfig.label_subtitle = trimmedSubtitle;
+    } else if (trimmedSubtitle === DEFAULT_SUBTITLE) {
+      delete baseConfig.label_subtitle;
+    } else {
+      baseConfig.label_subtitle = DEFAULT_SUBTITLE;
+    }
 
     const trimmedWhatsapp = managerWhatsapp.trim();
     if (trimmedWhatsapp) {
@@ -373,57 +855,216 @@ export function StudioClient({
       delete baseConfig.dot_style;
     }
 
+    let nextDescription = record.description;
+    let nextCategory = record.category;
+
+    if (isUrlQr) {
+      nextDescription = normalizedUrl;
+      baseConfig.url = normalizedUrl;
+    } else {
+      nextCategory = category.trim() || record.category || "Operations";
+      const trimmedSummary = summary.trim();
+      nextDescription = trimmedSummary || null;
+      if (trimmedSummary) {
+        baseConfig.summary = trimmedSummary;
+      } else {
+        delete baseConfig.summary;
+      }
+
+      const cleanedChecklist = editableChecklist
+        .map((item) => ({
+          label: item.label.trim(),
+          required: item.required,
+        }))
+        .filter((item) => item.label.length > 0);
+      if (cleanedChecklist.length > 0 || Array.isArray(baseConfig.checklist)) {
+        baseConfig.checklist = cleanedChecklist as unknown as Json;
+      }
+
+      if (record.type === "paper_form" && editablePaperFields.length > 0) {
+        baseConfig.fields = editablePaperFields.map((field) => {
+          const cleanLabel = field.label.trim() || field.originalLabel;
+          const labelChanged = cleanLabel !== field.originalLabel;
+          return {
+            id: field.id,
+            label: cleanLabel,
+            type: field.type,
+            required: field.required,
+            translations: labelChanged ? {} : field.translations,
+          };
+        }) as unknown as Json;
+      }
+    }
+
     const nextConfigJson = baseConfig as Json;
-    const nextTitle = headerTitle.trim() || record.title;
+    const nowIso = new Date().toISOString();
+
+    const cleanedSteps = editableSteps
+      .map((step, index) => {
+        const cleanTitle = step.title.trim();
+        const cleanInstruction = step.instruction.trim();
+        return {
+          ...step,
+          title: cleanTitle || (cleanInstruction ? `Step ${index + 1}` : ""),
+          instruction: cleanInstruction,
+        };
+      })
+      .filter((step) => step.title.length > 0);
 
     try {
+      let persistedRecord: QrCodeRow = {
+        ...record,
+        title: nextTitle,
+        description: nextDescription,
+        category: nextCategory,
+        config_json: nextConfigJson,
+        updated_at: nowIso,
+      };
+      let persistedSteps: SopStepRow[] = activeSteps;
+
       if (isOwner && supabaseConfigured) {
         const supabase = createClient();
-        const { error } = await supabase
+
+        // Update existing QR record in-place WITHOUT changing short_code
+        const { data: updatedQr, error: qrError } = await supabase
           .from("qr_codes")
           .update({
             title: nextTitle,
+            description: nextDescription,
+            category: nextCategory,
             config_json: nextConfigJson,
           })
-          .eq("id", record.id);
+          .eq("id", record.id)
+          .select()
+          .single();
 
-        if (error) {
-          if (source === "label") {
-            setLabelSaveError(error.message);
-          } else {
-            setAlertSaveError(error.message);
-          }
+        if (qrError) {
+          setSaveError(qrError.message);
           return;
         }
+        if (updatedQr) {
+          persistedRecord = updatedQr;
+        }
+
+        if (!isUrlQr && stepsDirty) {
+          const { error: deleteStepsError } = await supabase
+            .from("sop_steps")
+            .delete()
+            .eq("qr_code_id", record.id);
+
+          if (deleteStepsError) {
+            setSaveError(
+              `Saved QR details, but failed updating SOP steps: ${deleteStepsError.message}`,
+            );
+            return;
+          }
+
+          if (cleanedSteps.length > 0) {
+            const stepPayloads = cleanedSteps.map((step, index) => {
+              const textChanged =
+                step.title !== step.originalTitle ||
+                step.instruction !== step.originalInstruction;
+              return {
+                qr_code_id: record.id,
+                step_order: index + 1,
+                title: step.title,
+                instruction: step.instruction,
+                is_critical: step.isCritical,
+                timestamp_sec: step.timestampSec,
+                translations_json: textChanged
+                  ? ({} as Json)
+                  : step.translationsJson,
+              };
+            });
+
+            const { data: insertedSteps, error: insertStepsError } =
+              await supabase
+                .from("sop_steps")
+                .insert(stepPayloads)
+                .select();
+
+            if (insertStepsError) {
+              setSaveError(
+                `Saved QR details, but failed saving SOP steps: ${insertStepsError.message}`,
+              );
+              return;
+            }
+            persistedSteps = (insertedSteps ?? []).sort(
+              (a, b) => a.step_order - b.step_order,
+            );
+          } else {
+            persistedSteps = [];
+          }
+        }
+      } else if (!isUrlQr && stepsDirty) {
+        persistedSteps = cleanedSteps.map((step, index) => {
+          const textChanged =
+            step.title !== step.originalTitle ||
+            step.instruction !== step.originalInstruction;
+          return {
+            id: step.id ?? `${record.id}-step-${index + 1}`,
+            qr_code_id: record.id,
+            step_order: index + 1,
+            title: step.title,
+            instruction: step.instruction,
+            is_critical: step.isCritical,
+            timestamp_sec: step.timestampSec,
+            translations_json: textChanged
+              ? ({} as Json)
+              : step.translationsJson,
+            created_at: nowIso,
+          };
+        });
       }
 
-      saveLocalQrRecord({
-        ...record,
-        title: nextTitle,
-        config_json: nextConfigJson,
-        updated_at: new Date().toISOString(),
-      });
+      saveLocalQrRecord(persistedRecord);
+      if (!isUrlQr && stepsDirty) {
+        saveLocalSopSteps(
+          [persistedRecord.short_code, persistedRecord.id],
+          persistedSteps,
+        );
+      }
+
       if (trimmedFolder && trimmedFolder.toLowerCase() !== "unassigned") {
         setSavedFolders((prev) =>
           prev.includes(trimmedFolder) ? prev : [...prev, trimmedFolder],
         );
       }
-      if (source === "label") {
-        setLabelSavedNotice(true);
-        setTimeout(() => setLabelSavedNotice(false), 2500);
-      } else {
-        setAlertSavedNotice(true);
-        setTimeout(() => setAlertSavedNotice(false), 2500);
+
+      // Sync local saved baseline & clear pending overrides
+      setSavedRecordOverride(persistedRecord);
+      if (!isUrlQr && stepsDirty) {
+        setSavedStepsOverride(persistedSteps);
+      }
+      setHeaderTitleOverride(null);
+      setSubtitleOverride(null);
+      setUrlTargetOverride(null);
+      setCategoryOverride(null);
+      setSummaryOverride(null);
+      setStepsOverride(null);
+      setChecklistOverride(null);
+      setPaperFieldsOverride(null);
+      setFolderOverride(null);
+      setScheduleOverride(null);
+      setManagerWhatsappOverride(null);
+      setLabelThemeOverride(null);
+      setThemeColorOverride(null);
+      setDotStyleOverride(null);
+
+      setSaveToast("Changes saved — live on /q/" + persistedRecord.short_code);
+      setTimeout(() => {
+        setSaveToast((current) =>
+          current?.startsWith("Changes saved") ? null : current,
+        );
+      }, 3500);
+
+      if (isOwner && supabaseConfigured) {
+        router.refresh();
       }
     } catch {
-      const msg = "Could not save QR settings. Please try again.";
-      if (source === "label") {
-        setLabelSaveError(msg);
-      } else {
-        setAlertSaveError(msg);
-      }
+      setSaveError("Could not save changes. Please try again.");
     } finally {
-      setSavingAlertSettings(false);
+      setIsSaving(false);
     }
   }
 
@@ -521,18 +1162,43 @@ export function StudioClient({
   async function handleDownloadSvg() {
     setExporting("svg");
     try {
-      await downloadStickerSvg(
-        {
-          qrUrl: scanUrl,
-          shortCode: record.short_code,
-          title: headerTitle,
-          subtitle,
-          preset,
-          logoSrc: activeLogoSrc,
-          showWatermark: effectiveWatermark,
-        },
-        `fastcc-label-${record.short_code}-${preset}.svg`,
-      );
+      if (labelTheme !== "classic") {
+        const scheduleLabel =
+          inspectionSchedule !== "none"
+            ? (INSPECTION_SCHEDULE_OPTIONS.find(
+                (o) => o.value === inspectionSchedule,
+              )?.label ?? "")
+            : "";
+        await downloadThemedLabelSvg(
+          {
+            qrUrl: scanUrl,
+            shortCode: record.short_code,
+            title: headerTitle,
+            subtitle,
+            folder: activeFolderLabel,
+            scheduleLabel,
+            theme: labelTheme,
+            themeColor,
+            dotStyle,
+            logoSrc: activeLogoSrc,
+            showWatermark: effectiveWatermark,
+          },
+          `fastcc-label-${record.short_code}-${labelTheme}.svg`,
+        );
+      } else {
+        await downloadStickerSvg(
+          {
+            qrUrl: scanUrl,
+            shortCode: record.short_code,
+            title: headerTitle,
+            subtitle,
+            preset,
+            logoSrc: activeLogoSrc,
+            showWatermark: effectiveWatermark,
+          },
+          `fastcc-label-${record.short_code}-${preset}.svg`,
+        );
+      }
     } finally {
       setExporting(null);
     }
@@ -633,16 +1299,16 @@ export function StudioClient({
       <div className="no-print mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4 print:hidden">
         <div className="flex items-center gap-3">
           <Link
-            href="/"
+            href="/dashboard"
             className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-ink transition-colors hover:bg-canvas-muted"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Generator
+            Dashboard
           </Link>
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-base font-semibold text-ink sm:text-lg">
-                QR Label &amp; Logo Studio
+                QR Label &amp; SOP Studio
               </h1>
               <span className="rounded border border-border bg-canvas-muted px-2 py-0.5 font-mono text-xs text-ink">
                 {record.short_code}
@@ -651,10 +1317,18 @@ export function StudioClient({
                 <Folder className="h-3 w-3 text-utility-blue" />
                 {activeFolderLabel}
               </span>
+              {inspectionSchedule !== "none" ? (
+                <span className="inline-flex items-center gap-1 rounded border border-action-green/30 bg-action-green/10 px-2 py-0.5 font-mono text-[11px] font-medium text-action-green">
+                  <Clock className="h-3 w-3" />
+                  {INSPECTION_SCHEDULE_OPTIONS.find(
+                    (o) => o.value === inspectionSchedule,
+                  )?.shortLabel ?? inspectionSchedule}
+                </span>
+              ) : null}
             </div>
             <p className="text-xs text-ink-muted">
-              Customize printable shop-floor labels, logo overlay, and export
-              formats.
+              Edit SOP content, sticker design, folder, and inspection alerts
+              without changing your printed QR ID.
             </p>
           </div>
         </div>
@@ -719,551 +1393,685 @@ export function StudioClient({
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
         {/* Left Controls Panel (hidden on print) */}
-        <aside className="no-print space-y-5 lg:col-span-5 print:hidden">
-          {/* Label Theme & Color (Free for All Users) */}
-          <section className="rounded-xl border border-border bg-surface p-5 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <LayoutGrid className="h-4 w-4 text-utility-blue" />
-                <h2 className="text-sm font-semibold text-ink">
-                  Label Theme &amp; Color
-                </h2>
+        <aside className="no-print space-y-4 lg:col-span-5 print:hidden">
+          {/* Sticky Save Bar + 3 Clean Tabs */}
+          <div className="sticky top-3 z-20 rounded-xl border border-border bg-surface/95 p-3 shadow-xs backdrop-blur-sm space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs">
+                {hasUnsavedChanges ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 font-medium text-amber-700">
+                    <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                    Unsaved changes
+                  </span>
+                ) : saveToast ? (
+                  <span
+                    role="status"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-action-green/30 bg-action-green/10 px-2.5 py-1 font-medium text-action-green"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    {saveToast}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-canvas px-2.5 py-1 font-medium text-ink-muted">
+                    <Check className="h-3.5 w-3.5 text-action-green" />
+                    Saved
+                  </span>
+                )}
               </div>
-              <span className="rounded border border-action-green/30 bg-action-green/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-action-green">
-                All Plans
-              </span>
+
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={handleSaveAll}
+                className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-all disabled:opacity-60 ${
+                  hasUnsavedChanges
+                    ? "bg-action-green text-white shadow-xs hover:opacity-95"
+                    : "border border-border bg-canvas text-ink hover:bg-canvas-muted"
+                }`}
+              >
+                {isSaving ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Saving...
+                  </>
+                ) : (
+                  <>
+                    <Save className="h-3.5 w-3.5" />
+                    Save Changes
+                  </>
+                )}
+              </button>
             </div>
 
-            <QrLabelThemeGrid
-              selectedTheme={labelTheme}
-              themeColor={themeColor}
-              onSelectTheme={(theme) => {
-                setLabelThemeOverride(theme);
-                setLabelSavedNotice(false);
-              }}
-            />
+            {saveError ? (
+              <div
+                role="alert"
+                className="flex items-center justify-between gap-2 rounded-lg border border-alert-red/30 bg-alert-red/5 px-3 py-2 text-xs text-alert-red"
+              >
+                <span>{saveError}</span>
+                <button
+                  type="button"
+                  onClick={() => setSaveError(null)}
+                  aria-label="Dismiss error"
+                  className="rounded p-0.5 hover:bg-alert-red/10"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : null}
 
-            <QrBeautifyControls
-              themeColor={themeColor}
-              dotStyle={dotStyle}
-              onSelectColor={(color) => {
-                setThemeColorOverride(color);
-                setLabelSavedNotice(false);
-              }}
-              onSelectDotStyle={(style) => {
-                setDotStyleOverride(style);
-                setLabelSavedNotice(false);
-              }}
-            />
-          </section>
-
-          {/* Layout Presets */}
-          <section className="rounded-xl border border-border bg-surface p-5">
-            <div className="flex items-center gap-2">
-              <LayoutTemplate className="h-4 w-4 text-utility-blue" />
-              <h2 className="text-sm font-semibold text-ink">Layout Preset</h2>
-            </div>
-            <div className="mt-3 grid grid-cols-1 gap-2">
-              {LAYOUT_PRESETS.map((item) => {
-                const selected = preset === item.id;
+            <div
+              role="tablist"
+              aria-label="Studio editor sections"
+              className="grid grid-cols-3 gap-1.5 rounded-lg border border-border bg-canvas p-1"
+            >
+              {STUDIO_TABS.map((tab) => {
+                const Icon = tab.icon;
+                const active = activeTab === tab.id;
                 return (
                   <button
-                    key={item.id}
+                    key={tab.id}
                     type="button"
-                    onClick={() => setPreset(item.id)}
-                    className={`flex items-center justify-between rounded-lg border px-3.5 py-2.5 text-left transition-colors ${
-                      selected
-                        ? "border-utility-blue bg-utility-blue/5 text-ink"
-                        : "border-border bg-surface text-ink-muted hover:bg-canvas-muted/60 hover:text-ink"
+                    role="tab"
+                    id={`studio-tab-${tab.id}`}
+                    aria-selected={active}
+                    aria-controls={`studio-panel-${tab.id}`}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`flex min-h-9 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-semibold transition-colors ${
+                      active
+                        ? "bg-ink text-white shadow-2xs"
+                        : "text-ink-muted hover:bg-canvas-muted hover:text-ink"
                     }`}
                   >
-                    <span className="text-sm font-medium">{item.label}</span>
-                    <span className="font-mono text-xs text-ink-muted">
-                      {item.dimensions}
-                    </span>
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{tab.label}</span>
                   </button>
                 );
               })}
             </div>
-          </section>
+          </div>
 
-          {/* Custom Text & Site Folder */}
-          <section className="rounded-xl border border-border bg-surface p-5 space-y-4">
-            <h2 className="text-sm font-semibold text-ink">
-              Label Text &amp; Site Folder
-            </h2>
-
-            <div>
-              <label
-                htmlFor="studio-title"
-                className="block text-xs font-semibold uppercase tracking-wide text-ink-muted"
-              >
-                Header Title
-              </label>
-              <input
-                id="studio-title"
-                type="text"
-                value={headerTitle}
-                onChange={(e) => {
-                  setHeaderTitleOverride(e.target.value);
-                  setLabelSavedNotice(false);
-                  setLabelSaveError(null);
-                }}
-                className="mt-1.5 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-utility-blue"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="studio-subtitle"
-                className="block text-xs font-semibold uppercase tracking-wide text-ink-muted"
-              >
-                Subtitle / Instruction Line
-              </label>
-              <input
-                id="studio-subtitle"
-                type="text"
-                value={subtitle}
-                onChange={(e) => setSubtitle(e.target.value)}
-                placeholder="e.g., Scan for Hindi/English Steps"
-                className="mt-1.5 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-utility-blue"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="studio-site-folder"
-                className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ink-muted"
-              >
-                <Folder className="h-3.5 w-3.5 text-utility-blue" />
-                Location / Site Folder (Optional)
-              </label>
-              <input
-                id="studio-site-folder"
-                type="text"
-                list="studio-folder-suggestions"
-                value={folderValue}
-                onChange={(e) => {
-                  setFolderOverride(e.target.value);
-                  setLabelSavedNotice(false);
-                  setLabelSaveError(null);
-                }}
-                disabled={!canPersistAlertSettings}
-                placeholder="e.g., Main Kitchen, Floor 2, Warehouse A"
-                className="mt-1.5 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-utility-blue disabled:cursor-not-allowed disabled:bg-canvas-muted"
-              />
-              <datalist id="studio-folder-suggestions">
-                {folderSuggestions.map((folder) => (
-                  <option key={folder} value={folder} />
-                ))}
-              </datalist>
-            </div>
-
-            <div>
-              <label
-                htmlFor="studio-inspection-schedule"
-                className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ink-muted"
-              >
-                <Clock className="h-3.5 w-3.5 text-utility-blue" />
-                Inspection Schedule
-              </label>
-              <select
-                id="studio-inspection-schedule"
-                value={inspectionSchedule}
-                onChange={(e) => {
-                  setScheduleOverride(
-                    normalizeInspectionSchedule(e.target.value),
-                  );
-                  setLabelSavedNotice(false);
-                  setLabelSaveError(null);
-                }}
-                disabled={!canPersistAlertSettings}
-                className="mt-1.5 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-utility-blue disabled:cursor-not-allowed disabled:bg-canvas-muted"
-              >
-                {INSPECTION_SCHEDULE_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {labelSaveError ? (
-              <p className="text-xs text-alert-red">{labelSaveError}</p>
-            ) : null}
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 rounded-lg border border-border bg-canvas-muted/60 px-3 py-2 text-xs">
-                <span className="font-medium text-ink-muted">Visible ID</span>
-                <span className="font-mono font-semibold text-ink">
-                  {record.short_code}
-                </span>
-              </div>
-
-              {canPersistAlertSettings ? (
-                <button
-                  type="button"
-                  disabled={savingAlertSettings}
-                  onClick={() => persistQrDetails("label")}
-                  className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-border bg-canvas px-3 text-xs font-semibold text-ink transition-colors hover:bg-canvas-muted disabled:opacity-60"
-                >
-                  {labelSavedNotice ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-action-green" />
-                      <span className="text-action-green">Saved Details</span>
-                    </>
-                  ) : savingAlertSettings ? (
-                    "Saving..."
-                  ) : (
-                    "Save Title & Folder"
-                  )}
-                </button>
-              ) : null}
-            </div>
-          </section>
-
-          {/* Manager WhatsApp Faulty Alert Configuration */}
-          <section className="rounded-xl border border-border bg-surface p-5 space-y-3">
-            <div className="flex items-center gap-2">
-              <MessageCircle className="h-4 w-4 text-action-green" />
-              <h2 className="text-sm font-semibold text-ink">
-                Faulty Alert Settings (WhatsApp)
-              </h2>
-            </div>
-
-            <div>
-              <label
-                htmlFor="studio-manager-whatsapp"
-                className="block text-xs font-semibold uppercase tracking-wide text-ink-muted"
-              >
-                Manager WhatsApp Number (for Faulty Alerts)
-              </label>
-              <input
-                id="studio-manager-whatsapp"
-                type="tel"
-                value={managerWhatsapp}
-                onChange={(e) => {
-                  setManagerWhatsappOverride(e.target.value);
-                  setAlertSavedNotice(false);
-                  setAlertSaveError(null);
-                }}
-                disabled={!canPersistAlertSettings}
-                placeholder="+91 9876543210 (Optional)"
-                className="mt-1.5 w-full rounded-lg border border-border bg-surface px-3 py-2 font-mono text-sm text-ink outline-none focus:border-utility-blue disabled:cursor-not-allowed disabled:bg-canvas-muted"
-              />
-              <p className="mt-1 text-[11px] text-ink-muted">
-                {canPersistAlertSettings
-                  ? "Workers reporting Faulty or Needs Maintenance see a 1-tap WhatsApp alert button pre-addressed to this number."
-                  : "Sign in as the QR owner to configure the manager WhatsApp alert number."}
-              </p>
-            </div>
-
-            {alertSaveError ? (
-              <p className="text-xs text-alert-red">{alertSaveError}</p>
-            ) : null}
-
-            {canPersistAlertSettings ? (
-              <button
-                type="button"
-                disabled={savingAlertSettings}
-                onClick={() => persistQrDetails("alert")}
-                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-border bg-canvas px-3.5 text-xs font-semibold text-ink transition-colors hover:bg-canvas-muted disabled:opacity-60"
-              >
-                {alertSavedNotice ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 text-action-green" />
-                    <span className="text-action-green">Saved Alert Number</span>
-                  </>
-                ) : savingAlertSettings ? (
-                  "Saving..."
-                ) : (
-                  "Save Alert Number"
-                )}
-              </button>
-            ) : null}
-          </section>
-
-          {/* Logo Overlay & Watermark */}
-          <section className="rounded-xl border border-border bg-surface p-5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-ink">
-                Center Logo Overlay (ECC Level H)
-              </h2>
-              {!isPaidUser ? (
-                <Link
-                  href="/pricing"
-                  className="inline-flex items-center gap-1 rounded border border-action-green/30 bg-action-green/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-action-green hover:bg-action-green/15"
-                >
-                  <Lock className="h-3 w-3" />
-                  Pro
-                </Link>
-              ) : null}
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => setLogoMode("fastcc")}
-                className={`rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors ${
-                  logoMode === "fastcc"
-                    ? "border-utility-blue bg-utility-blue/5 text-ink"
-                    : "border-border text-ink-muted hover:text-ink"
-                }`}
-              >
-                FastCC Logo
-              </button>
-              {isPaidUser ? (
-                <button
-                  type="button"
-                  onClick={() => setLogoMode("none")}
-                  className={`rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors ${
-                    logoMode === "none"
-                      ? "border-utility-blue bg-utility-blue/5 text-ink"
-                      : "border-border text-ink-muted hover:text-ink"
-                  }`}
-                >
-                  No Logo
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setShowProPrompt(true)}
-                  className="flex items-center justify-center gap-1 rounded-lg border border-border bg-canvas-muted/60 px-2.5 py-2 text-xs font-medium text-ink-muted transition-colors hover:border-utility-blue/50 hover:text-ink"
-                >
-                  <Lock className="h-3.5 w-3.5 text-utility-blue" />
-                  No Logo
-                </button>
-              )}
-              {isPaidUser ? (
-                <label
-                  className={`flex cursor-pointer items-center justify-center gap-1 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors ${
-                    logoMode === "custom"
-                      ? "border-utility-blue bg-utility-blue/5 text-ink"
-                      : "border-border text-ink-muted hover:text-ink"
-                  }`}
-                >
-                  <ImagePlus className="h-3.5 w-3.5" />
-                  Upload
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleLogoUpload}
-                    className="sr-only"
-                  />
-                </label>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setShowProPrompt(true)}
-                  className="flex items-center justify-center gap-1 rounded-lg border border-border bg-canvas-muted/60 px-2.5 py-2 text-xs font-medium text-ink-muted transition-colors hover:border-utility-blue/50 hover:text-ink"
-                >
-                  <Lock className="h-3.5 w-3.5 text-utility-blue" />
-                  Upload
-                </button>
-              )}
-            </div>
-
-            <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-canvas px-3 py-2.5">
-              <div>
-                <p className="text-xs font-semibold text-ink">
-                  FastCC Sticker Watermark
-                </p>
-                <p className="text-[11px] text-ink-muted">
-                  {isPaidUser
-                    ? effectiveWatermark
-                      ? "Shown below QR matrix"
-                      : "Removed for clean white-label print"
-                    : "Locked ON for Free plan"}
-                </p>
-              </div>
-              {isPaidUser ? (
-                <button
-                  type="button"
-                  disabled={savingWatermark}
-                  onClick={handleToggleWatermark}
-                  className={`rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors ${
-                    effectiveWatermark
-                      ? "border-border bg-surface text-ink hover:bg-canvas-muted"
-                      : "border-action-green/30 bg-action-green/10 text-action-green hover:bg-action-green/15"
-                  }`}
-                >
-                  {savingWatermark
-                    ? "Saving..."
-                    : effectiveWatermark
-                      ? "Remove"
-                      : "Removed"}
-                </button>
-              ) : (
-                <Link
-                  href="/pricing"
-                  className="inline-flex items-center gap-1 rounded-md border border-action-green/30 bg-action-green/10 px-2.5 py-1 text-xs font-semibold text-action-green hover:bg-action-green/15"
-                >
-                  <Lock className="h-3 w-3" />
-                  Pro
-                </Link>
-              )}
-            </div>
-
-            {!isPaidUser && showProPrompt ? (
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-utility-blue/30 bg-utility-blue/5 px-3 py-2 text-xs text-ink">
-                <span>
-                  {isAuthenticated
-                    ? "Upgrade to Pro to remove the FastCC watermark or upload a custom logo."
-                    : "Sign in and upgrade to Pro to remove the FastCC logo & watermark."}
-                </span>
-                <Link
-                  href="/pricing"
-                  className="shrink-0 font-semibold text-utility-blue hover:underline"
-                >
-                  Upgrade
-                </Link>
-              </div>
-            ) : null}
-          </section>
-
-          {/* Export Controls */}
-          <section className="rounded-xl border border-border bg-surface p-5 space-y-3">
-            <h2 className="text-sm font-semibold text-ink">Export &amp; Print</h2>
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                disabled={exporting !== null}
-                onClick={handleDownloadPng}
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-ink transition-colors hover:bg-canvas-muted disabled:opacity-60"
-              >
-                <Download className="h-4 w-4 text-utility-blue" />
-                {exporting === "png" ? "Rendering..." : "Download PNG"}
-              </button>
-              <button
-                type="button"
-                disabled={exporting !== null}
-                onClick={handleDownloadSvg}
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-ink transition-colors hover:bg-canvas-muted disabled:opacity-60"
-              >
-                <Download className="h-4 w-4 text-utility-blue" />
-                {exporting === "svg" ? "Rendering..." : "Download SVG"}
-              </button>
-            </div>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-action-green px-4 text-sm font-semibold text-white transition-opacity hover:opacity-95"
+          {/* TAB 1: SOP & Details */}
+          {activeTab === "sop" ? (
+            <div
+              role="tabpanel"
+              id="studio-panel-sop"
+              aria-labelledby="studio-tab-sop"
+              className="space-y-4"
             >
-              <Printer className="h-4 w-4" />
-              Print / Save as PDF
-            </button>
-          </section>
+              <section className="rounded-xl border border-border bg-surface p-5 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-semibold text-ink">
+                    {isUrlQr ? "QR Link & Label Details" : "Asset & Label Details"}
+                  </h2>
+                  <span className="rounded border border-border bg-canvas-muted px-2 py-0.5 font-mono text-[11px] font-semibold text-ink">
+                    ID: {record.short_code}
+                  </span>
+                </div>
 
-          {/* Compliance Audit Report & Inspection Logs */}
-          <section className="rounded-xl border border-border bg-surface p-5 space-y-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <ClipboardList className="h-4 w-4 text-utility-blue" />
-                <h2 className="text-sm font-semibold text-ink">
-                  Audit Report &amp; Logs
-                </h2>
-              </div>
-              {canPersistAlertSettings ? (
-                <span className="font-mono text-[11px] text-ink-muted">
-                  {isLoadingOwnerLogs
-                    ? "Loading..."
-                    : `${filteredAuditLogs.length} ${
-                        filteredAuditLogs.length === 1 ? "log" : "logs"
-                      }`}
-                </span>
+                <div>
+                  <label
+                    htmlFor="studio-title"
+                    className="block text-xs font-semibold uppercase tracking-wide text-ink-muted"
+                  >
+                    Title
+                  </label>
+                  <input
+                    id="studio-title"
+                    type="text"
+                    value={headerTitle}
+                    onChange={(e) => {
+                      setHeaderTitleOverride(e.target.value);
+                      clearSaveNotices();
+                    }}
+                    placeholder="e.g., CNC Lathe #04 — Daily Check"
+                    className="mt-1.5 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-utility-blue"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="studio-subtitle"
+                    className="block text-xs font-semibold uppercase tracking-wide text-ink-muted"
+                  >
+                    Sticker Subtitle / Instruction Line
+                  </label>
+                  <input
+                    id="studio-subtitle"
+                    type="text"
+                    value={subtitle}
+                    onChange={(e) => {
+                      setSubtitleOverride(e.target.value);
+                      clearSaveNotices();
+                    }}
+                    placeholder="e.g., Scan for Hindi/English Steps"
+                    className="mt-1.5 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-utility-blue"
+                  />
+                </div>
+
+                {isUrlQr ? (
+                  <div>
+                    <label
+                      htmlFor="studio-destination-url"
+                      className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ink-muted"
+                    >
+                      <Link2 className="h-3.5 w-3.5 text-utility-blue" />
+                      Destination URL
+                    </label>
+                    <input
+                      id="studio-destination-url"
+                      type="url"
+                      value={urlTarget}
+                      onChange={(e) => {
+                        setUrlTargetOverride(e.target.value);
+                        clearSaveNotices();
+                      }}
+                      placeholder="https://example.com/sop"
+                      className="mt-1.5 w-full rounded-lg border border-border bg-surface px-3 py-2 font-mono text-sm text-ink outline-none focus:border-utility-blue"
+                    />
+                    <p className="mt-1 text-[11px] text-ink-muted">
+                      Dynamic link: updating this URL updates{" "}
+                      <code className="font-mono">/q/{record.short_code}</code>{" "}
+                      without changing printed stickers.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <div>
+                      <label
+                        htmlFor="studio-category"
+                        className="block text-xs font-semibold uppercase tracking-wide text-ink-muted"
+                      >
+                        Asset / Equipment Category
+                      </label>
+                      <input
+                        id="studio-category"
+                        type="text"
+                        value={category}
+                        onChange={(e) => {
+                          setCategoryOverride(e.target.value);
+                          clearSaveNotices();
+                        }}
+                        placeholder="e.g., Food & Hospitality, Facility & Power"
+                        className="mt-1.5 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-utility-blue"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="studio-summary"
+                        className="block text-xs font-semibold uppercase tracking-wide text-ink-muted"
+                      >
+                        SOP Overview / Equipment Notes
+                      </label>
+                      <textarea
+                        id="studio-summary"
+                        rows={2}
+                        value={summary}
+                        onChange={(e) => {
+                          setSummaryOverride(e.target.value);
+                          clearSaveNotices();
+                        }}
+                        placeholder="Brief scope, safety PPE note, or machine model details shown to workers"
+                        className="mt-1.5 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-utility-blue"
+                      />
+                    </div>
+                  </>
+                )}
+              </section>
+
+              {!isUrlQr ? (
+                <>
+                  {/* SOP Steps Editor */}
+                  <section className="rounded-xl border border-border bg-surface p-5 space-y-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h2 className="text-sm font-semibold text-ink">
+                          SOP Steps ({editableSteps.length})
+                        </h2>
+                        <p className="text-[11px] text-ink-muted">
+                          Auto-translated to 5 worker languages on{" "}
+                          <code className="font-mono">/q/{record.short_code}</code>.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={addStep}
+                        className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-border bg-canvas px-2.5 text-xs font-semibold text-ink transition-colors hover:bg-canvas-muted"
+                      >
+                        <Plus className="h-3.5 w-3.5 text-action-green" />
+                        Add Step
+                      </button>
+                    </div>
+
+                    {editableSteps.length === 0 ? (
+                      <div className="rounded-lg border border-dashed border-border bg-canvas p-4 text-center text-xs text-ink-muted">
+                        No SOP steps yet. Add step-by-step instructions for
+                        frontline workers.
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {editableSteps.map((step, index) => (
+                          <div
+                            key={step.localKey}
+                            className={`rounded-lg border p-3 space-y-2 ${
+                              step.isCritical
+                                ? "border-alert-red/40 bg-alert-red/[0.03]"
+                                : "border-border bg-canvas"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-ink">
+                                <span className="flex h-5 w-5 items-center justify-center rounded bg-ink text-[10px] text-white">
+                                  {index + 1}
+                                </span>
+                                Step {index + 1}
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <label className="inline-flex cursor-pointer items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 text-[11px] font-medium text-ink">
+                                  <input
+                                    type="checkbox"
+                                    checked={step.isCritical}
+                                    onChange={(e) =>
+                                      updateStep(index, {
+                                        isCritical: e.target.checked,
+                                      })
+                                    }
+                                    className="h-3 w-3 accent-alert-red"
+                                  />
+                                  Critical
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() => moveStep(index, -1)}
+                                  disabled={index === 0}
+                                  aria-label={`Move step ${index + 1} up`}
+                                  className="rounded border border-border bg-surface p-1 text-ink-muted hover:text-ink disabled:opacity-40"
+                                >
+                                  <ArrowUp className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => moveStep(index, 1)}
+                                  disabled={index === editableSteps.length - 1}
+                                  aria-label={`Move step ${index + 1} down`}
+                                  className="rounded border border-border bg-surface p-1 text-ink-muted hover:text-ink disabled:opacity-40"
+                                >
+                                  <ArrowDown className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => removeStep(index)}
+                                  aria-label={`Remove step ${index + 1}`}
+                                  className="rounded border border-alert-red/30 bg-surface p-1 text-alert-red hover:bg-alert-red/5"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </div>
+                            </div>
+
+                            <input
+                              type="text"
+                              value={step.title}
+                              onChange={(e) =>
+                                updateStep(index, { title: e.target.value })
+                              }
+                              placeholder={`Step ${index + 1} title`}
+                              className="w-full rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-ink outline-none focus:border-utility-blue"
+                            />
+                            <textarea
+                              rows={2}
+                              value={step.instruction}
+                              onChange={(e) =>
+                                updateStep(index, {
+                                  instruction: e.target.value,
+                                })
+                              }
+                              placeholder="Detailed instruction for worker"
+                              className="w-full rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-utility-blue"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+
+                  {/* Worker Checklist Editor */}
+                  <section className="rounded-xl border border-border bg-surface p-5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-sm font-semibold text-ink">
+                        Worker Checklist ({editableChecklist.length})
+                      </h2>
+                      <span className="text-[11px] text-ink-muted">
+                        Checked on scan
+                      </span>
+                    </div>
+
+                    {editableChecklist.length > 0 ? (
+                      <div className="space-y-2">
+                        {editableChecklist.map((item, idx) => (
+                          <div
+                            key={`chk-${idx}`}
+                            className="flex items-center gap-2 rounded-lg border border-border bg-canvas px-2.5 py-2"
+                          >
+                            <input
+                              type="text"
+                              value={item.label}
+                              onChange={(e) =>
+                                updateChecklistItem(idx, {
+                                  label: e.target.value,
+                                })
+                              }
+                              placeholder="Checklist item"
+                              className="min-w-0 flex-1 rounded border border-border bg-surface px-2 py-1 text-xs text-ink outline-none focus:border-utility-blue"
+                            />
+                            <label className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-[11px] font-medium text-ink-muted">
+                              <input
+                                type="checkbox"
+                                checked={item.required}
+                                onChange={(e) =>
+                                  updateChecklistItem(idx, {
+                                    required: e.target.checked,
+                                  })
+                                }
+                                className="h-3.5 w-3.5 accent-action-green"
+                              />
+                              Req
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => removeChecklistItem(idx)}
+                              aria-label={`Remove checklist item ${idx + 1}`}
+                              className="rounded p-1 text-alert-red hover:bg-alert-red/10"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={newChecklistLabel}
+                        onChange={(e) => setNewChecklistLabel(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            addChecklistItem();
+                          }
+                        }}
+                        placeholder="Add checklist check (e.g., PPE gloves worn)"
+                        className="min-w-0 flex-1 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-ink outline-none focus:border-utility-blue"
+                      />
+                      <button
+                        type="button"
+                        onClick={addChecklistItem}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-canvas px-3 py-1.5 text-xs font-semibold text-ink hover:bg-canvas-muted"
+                      >
+                        <Plus className="h-3.5 w-3.5 text-action-green" />
+                        Add
+                      </button>
+                    </div>
+                  </section>
+
+                  {/* Paper Form Fields Editor (when type === "paper_form") */}
+                  {record.type === "paper_form" &&
+                  editablePaperFields.length > 0 ? (
+                    <section className="rounded-xl border border-border bg-surface p-5 space-y-3">
+                      <h2 className="text-sm font-semibold text-ink">
+                        Digital Form Fields ({editablePaperFields.length})
+                      </h2>
+                      <div className="space-y-2">
+                        {editablePaperFields.map((field, idx) => (
+                          <div
+                            key={field.id}
+                            className="flex items-center gap-2 rounded-lg border border-border bg-canvas px-2.5 py-2"
+                          >
+                            <span className="rounded bg-canvas-muted px-1.5 py-0.5 font-mono text-[10px] uppercase text-ink-muted">
+                              {field.type}
+                            </span>
+                            <input
+                              type="text"
+                              value={field.label}
+                              onChange={(e) =>
+                                updatePaperField(idx, { label: e.target.value })
+                              }
+                              className="min-w-0 flex-1 rounded border border-border bg-surface px-2 py-1 text-xs text-ink outline-none focus:border-utility-blue"
+                            />
+                            <label className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-[11px] font-medium text-ink-muted">
+                              <input
+                                type="checkbox"
+                                checked={field.required}
+                                onChange={(e) =>
+                                  updatePaperField(idx, {
+                                    required: e.target.checked,
+                                  })
+                                }
+                                className="h-3.5 w-3.5 accent-action-green"
+                              />
+                              Req
+                            </label>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  ) : null}
+                </>
               ) : null}
             </div>
+          ) : null}
 
-            {!canPersistAlertSettings ? (
-              <p className="rounded-lg border border-border bg-canvas px-3 py-2.5 text-xs text-ink-muted">
-                Sign in as the QR owner to view private frontline inspection logs
-                and download FSSAI / ISO compliance audit reports.
-              </p>
-            ) : (
-              <>
-                <div className="space-y-1.5">
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
-                    <Calendar className="h-3.5 w-3.5 text-utility-blue" />
-                    Date Range
+          {/* TAB 2: Design & Logo */}
+          {activeTab === "design" ? (
+            <div
+              role="tabpanel"
+              id="studio-panel-design"
+              aria-labelledby="studio-tab-design"
+              className="space-y-4"
+            >
+              {/* Label Theme & Color (Free for All Users) */}
+              <section className="rounded-xl border border-border bg-surface p-5 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <LayoutGrid className="h-4 w-4 text-utility-blue" />
+                    <h2 className="text-sm font-semibold text-ink">
+                      Label Theme &amp; Color
+                    </h2>
+                  </div>
+                  <span className="rounded border border-action-green/30 bg-action-green/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-action-green">
+                    All Plans
                   </span>
-                  <div
-                    role="group"
-                    aria-label="Studio audit report date range"
-                    className="grid grid-cols-3 gap-1.5"
-                  >
-                    {AUDIT_DATE_RANGE_OPTIONS.map((option) => {
-                      const active = auditDateRange === option.id;
+                </div>
+
+                <QrLabelThemeGrid
+                  selectedTheme={labelTheme}
+                  themeColor={themeColor}
+                  onSelectTheme={(theme) => {
+                    setLabelThemeOverride(theme);
+                    clearSaveNotices();
+                  }}
+                />
+
+                <QrBeautifyControls
+                  themeColor={themeColor}
+                  dotStyle={dotStyle}
+                  onSelectColor={(color) => {
+                    setThemeColorOverride(color);
+                    clearSaveNotices();
+                  }}
+                  onSelectDotStyle={(style) => {
+                    setDotStyleOverride(style);
+                    clearSaveNotices();
+                  }}
+                />
+              </section>
+
+              {/* Layout Presets (for Plain QR) */}
+              {labelTheme === "classic" ? (
+                <section className="rounded-xl border border-border bg-surface p-5">
+                  <div className="flex items-center gap-2">
+                    <LayoutTemplate className="h-4 w-4 text-utility-blue" />
+                    <h2 className="text-sm font-semibold text-ink">
+                      Plain QR Sheet Size
+                    </h2>
+                  </div>
+                  <div className="mt-3 grid grid-cols-1 gap-2">
+                    {LAYOUT_PRESETS.map((item) => {
+                      const selected = preset === item.id;
                       return (
                         <button
-                          key={option.id}
+                          key={item.id}
                           type="button"
-                          onClick={() => {
-                            setAuditDateRange(option.id);
-                            setAuditMessage(null);
-                          }}
-                          aria-pressed={active}
-                          className={`rounded-lg border px-2 py-2 text-xs font-medium transition-colors ${
-                            active
-                              ? "border-ink bg-ink text-white"
-                              : "border-border bg-canvas text-ink-muted hover:bg-canvas-muted hover:text-ink"
+                          onClick={() => setPreset(item.id)}
+                          className={`flex items-center justify-between rounded-lg border px-3.5 py-2.5 text-left transition-colors ${
+                            selected
+                              ? "border-utility-blue bg-utility-blue/5 text-ink"
+                              : "border-border bg-surface text-ink-muted hover:bg-canvas-muted/60 hover:text-ink"
                           }`}
                         >
-                          {option.label}
+                          <span className="text-sm font-medium">
+                            {item.label}
+                          </span>
+                          <span className="font-mono text-xs text-ink-muted">
+                            {item.dimensions}
+                          </span>
                         </button>
                       );
                     })}
                   </div>
+                </section>
+              ) : null}
+
+              {/* Logo Overlay & Watermark */}
+              <section className="rounded-xl border border-border bg-surface p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-semibold text-ink">
+                    Center Logo Overlay (ECC Level H)
+                  </h2>
+                  {!isPaidUser ? (
+                    <Link
+                      href="/pricing"
+                      className="inline-flex items-center gap-1 rounded border border-action-green/30 bg-action-green/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-action-green hover:bg-action-green/15"
+                    >
+                      <Lock className="h-3 w-3" />
+                      Pro
+                    </Link>
+                  ) : null}
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setLogoMode("fastcc")}
+                    className={`rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors ${
+                      logoMode === "fastcc"
+                        ? "border-utility-blue bg-utility-blue/5 text-ink"
+                        : "border-border text-ink-muted hover:text-ink"
+                    }`}
+                  >
+                    FastCC Logo
+                  </button>
+                  {isPaidUser ? (
+                    <button
+                      type="button"
+                      onClick={() => setLogoMode("none")}
+                      className={`rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors ${
+                        logoMode === "none"
+                          ? "border-utility-blue bg-utility-blue/5 text-ink"
+                          : "border-border text-ink-muted hover:text-ink"
+                      }`}
+                    >
+                      No Logo
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setShowProPrompt(true)}
+                      className="flex items-center justify-center gap-1 rounded-lg border border-border bg-canvas-muted/60 px-2.5 py-2 text-xs font-medium text-ink-muted transition-colors hover:border-utility-blue/50 hover:text-ink"
+                    >
+                      <Lock className="h-3.5 w-3.5 text-utility-blue" />
+                      No Logo
+                    </button>
+                  )}
+                  {isPaidUser ? (
+                    <label
+                      className={`flex cursor-pointer items-center justify-center gap-1 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors ${
+                        logoMode === "custom"
+                          ? "border-utility-blue bg-utility-blue/5 text-ink"
+                          : "border-border text-ink-muted hover:text-ink"
+                      }`}
+                    >
+                      <ImagePlus className="h-3.5 w-3.5" />
+                      Upload
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleLogoUpload}
+                        className="sr-only"
+                      />
+                    </label>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setShowProPrompt(true)}
+                      className="flex items-center justify-center gap-1 rounded-lg border border-border bg-canvas-muted/60 px-2.5 py-2 text-xs font-medium text-ink-muted transition-colors hover:border-utility-blue/50 hover:text-ink"
+                    >
+                      <Lock className="h-3.5 w-3.5 text-utility-blue" />
+                      Upload
+                    </button>
+                  )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    disabled={exportingAudit !== null}
-                    onClick={() => handleExportAudit("pdf")}
-                    className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-ink transition-colors hover:bg-canvas-muted disabled:opacity-60"
-                  >
-                    {exportingAudit === "pdf" ? (
-                      <Loader2 className="h-4 w-4 animate-spin text-utility-blue" />
-                    ) : (
-                      <FileText className="h-4 w-4 text-utility-blue" />
-                    )}
-                    <span>
-                      {exportingAudit === "pdf"
-                        ? "Generating..."
-                        : "Export Audit PDF"}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={exportingAudit !== null}
-                    onClick={() => handleExportAudit("csv")}
-                    className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-ink transition-colors hover:bg-canvas-muted disabled:opacity-60"
-                  >
-                    {exportingAudit === "csv" ? (
-                      <Loader2 className="h-4 w-4 animate-spin text-action-green" />
-                    ) : isPaidUser ? (
-                      <Download className="h-4 w-4 text-action-green" />
-                    ) : (
-                      <Lock className="h-4 w-4 text-utility-blue" />
-                    )}
-                    <span>
-                      {exportingAudit === "csv" ? "Exporting..." : "Export CSV"}
-                    </span>
-                    {!isPaidUser ? (
-                      <span className="rounded bg-action-green/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-action-green">
-                        Pro
-                      </span>
-                    ) : null}
-                  </button>
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-canvas px-3 py-2.5">
+                  <div>
+                    <p className="text-xs font-semibold text-ink">
+                      &ldquo;Powered by qrfast.cc&rdquo; Footer
+                    </p>
+                    <p className="text-[11px] text-ink-muted">
+                      {isPaidUser
+                        ? effectiveWatermark
+                          ? "Shown on sticker footer"
+                          : "Removed for clean white-label print"
+                        : "Included on Free plan stickers"}
+                    </p>
+                  </div>
+                  {isPaidUser ? (
+                    <button
+                      type="button"
+                      disabled={savingWatermark}
+                      onClick={handleToggleWatermark}
+                      className={`rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                        effectiveWatermark
+                          ? "border-border bg-surface text-ink hover:bg-canvas-muted"
+                          : "border-action-green/30 bg-action-green/10 text-action-green hover:bg-action-green/15"
+                      }`}
+                    >
+                      {savingWatermark
+                        ? "Saving..."
+                        : effectiveWatermark
+                          ? "Remove"
+                          : "Removed"}
+                    </button>
+                  ) : (
+                    <Link
+                      href="/pricing"
+                      className="inline-flex items-center gap-1 rounded-md border border-action-green/30 bg-action-green/10 px-2.5 py-1 text-xs font-semibold text-action-green hover:bg-action-green/15"
+                    >
+                      <Lock className="h-3 w-3" />
+                      Pro
+                    </Link>
+                  )}
                 </div>
 
                 {!isPaidUser && showProPrompt ? (
                   <div className="flex items-center justify-between gap-2 rounded-lg border border-utility-blue/30 bg-utility-blue/5 px-3 py-2 text-xs text-ink">
                     <span>
                       {isAuthenticated
-                        ? "Upgrade to Pro to export CSV audit logs and unlock full PDF history."
-                        : "Sign in and upgrade to Pro to export CSV audit logs."}
+                        ? "Upgrade to Pro to remove the qrfast.cc footer or upload a custom logo."
+                        : "Sign in and upgrade to Pro to remove the qrfast.cc footer & upload logos."}
                     </span>
                     <Link
                       href="/pricing"
@@ -1273,89 +2081,387 @@ export function StudioClient({
                     </Link>
                   </div>
                 ) : null}
+              </section>
 
-                {auditMessage ? (
-                  <div
-                    role="status"
-                    className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
-                      auditMessage.tone === "error"
-                        ? "border-alert-red/30 bg-alert-red/5 text-alert-red"
-                        : "border-border bg-canvas text-ink-muted"
-                    }`}
+              {/* Export Controls */}
+              <section className="rounded-xl border border-border bg-surface p-5 space-y-3">
+                <h2 className="text-sm font-semibold text-ink">
+                  Export &amp; Print
+                </h2>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={exporting !== null}
+                    onClick={handleDownloadPng}
+                    className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-ink transition-colors hover:bg-canvas-muted disabled:opacity-60"
                   >
-                    <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                    <span>{auditMessage.text}</span>
-                  </div>
-                ) : null}
+                    <Download className="h-4 w-4 text-utility-blue" />
+                    {exporting === "png" ? "Rendering..." : "Download PNG"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={exporting !== null}
+                    onClick={handleDownloadSvg}
+                    className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-ink transition-colors hover:bg-canvas-muted disabled:opacity-60"
+                  >
+                    <Download className="h-4 w-4 text-utility-blue" />
+                    {exporting === "svg" ? "Rendering..." : "Download SVG"}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-action-green px-4 text-sm font-semibold text-white transition-opacity hover:opacity-95"
+                >
+                  <Printer className="h-4 w-4" />
+                  Print / Save as PDF
+                </button>
+              </section>
+            </div>
+          ) : null}
 
-                {filteredAuditLogs.length > 0 ? (
-                  <div className="space-y-2 border-t border-border pt-3">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
-                      Recent Inspections
-                    </p>
-                    <div className="max-h-72 space-y-2 overflow-y-auto pr-0.5">
-                      {filteredAuditLogs.slice(0, 5).map((log) => {
-                        const eqStatus = resolveLogEquipmentStatus(log);
-                        const sigUrl = extractSignatureDataUrl(
-                          log.step_results,
-                        );
-                        return (
-                          <div
-                            key={log.id}
-                            className="rounded-lg border border-border bg-canvas p-2.5 text-xs"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-semibold text-ink">
-                                {log.inspector_name}
-                              </span>
-                              <span
-                                className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase ${
-                                  eqStatus === "faulty"
-                                    ? "border-alert-red/30 bg-alert-red/10 text-alert-red"
-                                    : eqStatus === "maintenance"
-                                      ? "border-amber-500/30 bg-amber-500/10 text-amber-700"
-                                      : "border-action-green/30 bg-action-green/10 text-action-green"
-                                }`}
-                              >
-                                {eqStatus}
-                              </span>
-                            </div>
-                            <p className="mt-0.5 font-mono text-[10px] text-ink-muted">
-                              {new Date(log.created_at).toLocaleString()}
-                            </p>
-                            {log.notes ? (
-                              <p className="mt-1 text-xs text-ink-muted">
-                                {log.notes}
-                              </p>
-                            ) : null}
-                            {sigUrl ? (
-                              <div className="mt-2 flex items-center justify-between gap-2 border-t border-border/70 pt-1.5">
-                                <span className="text-[10px] font-medium uppercase tracking-wide text-ink-muted">
-                                  Signature
-                                </span>
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img
-                                  src={sigUrl}
-                                  alt={`Signature of ${log.inspector_name}`}
-                                  className="h-7 w-24 rounded border border-border bg-white object-contain p-0.5"
-                                />
-                              </div>
-                            ) : null}
-                          </div>
-                        );
-                      })}
-                    </div>
+          {/* TAB 3: Folder & Alerts */}
+          {activeTab === "folder" ? (
+            <div
+              role="tabpanel"
+              id="studio-panel-folder"
+              aria-labelledby="studio-tab-folder"
+              className="space-y-4"
+            >
+              {/* Location / Site Folder & Inspection Schedule */}
+              <section className="rounded-xl border border-border bg-surface p-5 space-y-4">
+                <div>
+                  <h2 className="text-sm font-semibold text-ink">
+                    Location &amp; Inspection Schedule
+                  </h2>
+                  <p className="mt-0.5 text-[11px] text-ink-muted">
+                    Updates your live QR record without changing{" "}
+                    <code className="font-mono">/q/{record.short_code}</code>.
+                  </p>
+                </div>
+
+                {/* Location / Site Folder (Dropdown + Custom Input) */}
+                <div className="space-y-2">
+                  <label
+                    htmlFor="studio-site-folder-select"
+                    className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ink-muted"
+                  >
+                    <Folder className="h-3.5 w-3.5 text-utility-blue" />
+                    Location / Site Folder
+                  </label>
+
+                  <select
+                    id="studio-site-folder-select"
+                    value={selectedFolderOption}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      clearSaveNotices();
+                      if (val === "__custom__") {
+                        return;
+                      }
+                      setFolderOverride(val);
+                    }}
+                    className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-utility-blue"
+                  >
+                    <option value="">Unassigned (No site folder)</option>
+                    {folderSuggestions.map((folder) => (
+                      <option key={folder} value={folder}>
+                        {folder}
+                      </option>
+                    ))}
+                    {selectedFolderOption === "__custom__" ? (
+                      <option value="__custom__">
+                        Custom: {folderValue.trim()}
+                      </option>
+                    ) : null}
+                  </select>
+
+                  <input
+                    id="studio-site-folder"
+                    type="text"
+                    value={folderValue}
+                    onChange={(e) => {
+                      setFolderOverride(e.target.value);
+                      clearSaveNotices();
+                    }}
+                    placeholder="Or type a site / folder (e.g., Main Kitchen, Floor 2)"
+                    aria-label="Type a custom location or site folder"
+                    className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-utility-blue"
+                  />
+                </div>
+
+                {/* Inspection Schedule */}
+                <div>
+                  <label
+                    htmlFor="studio-inspection-schedule"
+                    className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ink-muted"
+                  >
+                    <Clock className="h-3.5 w-3.5 text-utility-blue" />
+                    Inspection Schedule
+                  </label>
+                  <select
+                    id="studio-inspection-schedule"
+                    value={inspectionSchedule}
+                    onChange={(e) => {
+                      setScheduleOverride(
+                        normalizeInspectionSchedule(e.target.value),
+                      );
+                      clearSaveNotices();
+                    }}
+                    className="mt-1.5 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-utility-blue"
+                  >
+                    {INSPECTION_SCHEDULE_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-[11px] text-ink-muted">
+                    Overdue assets highlight automatically on the Dashboard and{" "}
+                    <code className="font-mono">/q/{record.short_code}</code>.
+                  </p>
+                </div>
+              </section>
+
+              {/* Manager WhatsApp Faulty Alert Configuration */}
+              <section className="rounded-xl border border-border bg-surface p-5 space-y-3">
+                <div className="flex items-center gap-2">
+                  <MessageCircle className="h-4 w-4 text-action-green" />
+                  <h2 className="text-sm font-semibold text-ink">
+                    Faulty Alert Settings (WhatsApp)
+                  </h2>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="studio-manager-whatsapp"
+                    className="block text-xs font-semibold uppercase tracking-wide text-ink-muted"
+                  >
+                    Manager WhatsApp Number
+                  </label>
+                  <input
+                    id="studio-manager-whatsapp"
+                    type="tel"
+                    value={managerWhatsapp}
+                    onChange={(e) => {
+                      setManagerWhatsappOverride(e.target.value);
+                      clearSaveNotices();
+                    }}
+                    placeholder="+91 9876543210 (Optional)"
+                    className="mt-1.5 w-full rounded-lg border border-border bg-surface px-3 py-2 font-mono text-sm text-ink outline-none focus:border-utility-blue"
+                  />
+                  <p className="mt-1 text-[11px] text-ink-muted">
+                    Workers reporting Faulty or Needs Maintenance see a 1-tap
+                    WhatsApp alert button pre-addressed to this number.
+                  </p>
+                </div>
+              </section>
+
+              {/* Compliance Audit Report & Inspection Logs */}
+              <section className="rounded-xl border border-border bg-surface p-5 space-y-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ClipboardList className="h-4 w-4 text-utility-blue" />
+                    <h2 className="text-sm font-semibold text-ink">
+                      Worker Inspection Logs &amp; Audit
+                    </h2>
                   </div>
-                ) : null}
-              </>
-            )}
-          </section>
+                  {canPersistChanges ? (
+                    <span className="font-mono text-[11px] text-ink-muted">
+                      {isLoadingOwnerLogs
+                        ? "Loading..."
+                        : `${filteredAuditLogs.length} ${
+                            filteredAuditLogs.length === 1 ? "log" : "logs"
+                          }`}
+                    </span>
+                  ) : null}
+                </div>
+
+                {!canPersistChanges ? (
+                  <p className="rounded-lg border border-border bg-canvas px-3 py-2.5 text-xs text-ink-muted">
+                    Sign in as the QR owner to view private frontline inspection
+                    logs and download FSSAI / ISO compliance audit reports.
+                  </p>
+                ) : (
+                  <>
+                    <div className="space-y-1.5">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
+                        <Calendar className="h-3.5 w-3.5 text-utility-blue" />
+                        Date Range
+                      </span>
+                      <div
+                        role="group"
+                        aria-label="Studio audit report date range"
+                        className="grid grid-cols-3 gap-1.5"
+                      >
+                        {AUDIT_DATE_RANGE_OPTIONS.map((option) => {
+                          const active = auditDateRange === option.id;
+                          return (
+                            <button
+                              key={option.id}
+                              type="button"
+                              onClick={() => {
+                                setAuditDateRange(option.id);
+                                setAuditMessage(null);
+                              }}
+                              aria-pressed={active}
+                              className={`rounded-lg border px-2 py-2 text-xs font-medium transition-colors ${
+                                active
+                                  ? "border-ink bg-ink text-white"
+                                  : "border-border bg-canvas text-ink-muted hover:bg-canvas-muted hover:text-ink"
+                              }`}
+                            >
+                              {option.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        disabled={exportingAudit !== null}
+                        onClick={() => handleExportAudit("pdf")}
+                        className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-ink transition-colors hover:bg-canvas-muted disabled:opacity-60"
+                      >
+                        {exportingAudit === "pdf" ? (
+                          <Loader2 className="h-4 w-4 animate-spin text-utility-blue" />
+                        ) : (
+                          <FileText className="h-4 w-4 text-utility-blue" />
+                        )}
+                        <span>
+                          {exportingAudit === "pdf"
+                            ? "Generating..."
+                            : "Export Audit PDF"}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={exportingAudit !== null}
+                        onClick={() => handleExportAudit("csv")}
+                        className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-ink transition-colors hover:bg-canvas-muted disabled:opacity-60"
+                      >
+                        {exportingAudit === "csv" ? (
+                          <Loader2 className="h-4 w-4 animate-spin text-action-green" />
+                        ) : isPaidUser ? (
+                          <Download className="h-4 w-4 text-action-green" />
+                        ) : (
+                          <Lock className="h-4 w-4 text-utility-blue" />
+                        )}
+                        <span>
+                          {exportingAudit === "csv"
+                            ? "Exporting..."
+                            : "Export CSV"}
+                        </span>
+                        {!isPaidUser ? (
+                          <span className="rounded bg-action-green/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-action-green">
+                            Pro
+                          </span>
+                        ) : null}
+                      </button>
+                    </div>
+
+                    {!isPaidUser && showProPrompt ? (
+                      <div className="flex items-center justify-between gap-2 rounded-lg border border-utility-blue/30 bg-utility-blue/5 px-3 py-2 text-xs text-ink">
+                        <span>
+                          {isAuthenticated
+                            ? "Upgrade to Pro to export CSV audit logs and unlock full PDF history."
+                            : "Sign in and upgrade to Pro to export CSV audit logs."}
+                        </span>
+                        <Link
+                          href="/pricing"
+                          className="shrink-0 font-semibold text-utility-blue hover:underline"
+                        >
+                          Upgrade
+                        </Link>
+                      </div>
+                    ) : null}
+
+                    {auditMessage ? (
+                      <div
+                        role="status"
+                        className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
+                          auditMessage.tone === "error"
+                            ? "border-alert-red/30 bg-alert-red/5 text-alert-red"
+                            : "border-border bg-canvas text-ink-muted"
+                        }`}
+                      >
+                        <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                        <span>{auditMessage.text}</span>
+                      </div>
+                    ) : null}
+
+                    {filteredAuditLogs.length > 0 ? (
+                      <div className="space-y-2 border-t border-border pt-3">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
+                          Recent Inspections
+                        </p>
+                        <div className="max-h-72 space-y-2 overflow-y-auto pr-0.5">
+                          {filteredAuditLogs.slice(0, 5).map((log) => {
+                            const eqStatus = resolveLogEquipmentStatus(log);
+                            const sigUrl = extractSignatureDataUrl(
+                              log.step_results,
+                            );
+                            return (
+                              <div
+                                key={log.id}
+                                className="rounded-lg border border-border bg-canvas p-2.5 text-xs"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-ink">
+                                    {log.inspector_name}
+                                  </span>
+                                  <span
+                                    className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                                      eqStatus === "faulty"
+                                        ? "border-alert-red/30 bg-alert-red/10 text-alert-red"
+                                        : eqStatus === "maintenance"
+                                          ? "border-amber-500/30 bg-amber-500/10 text-amber-700"
+                                          : "border-action-green/30 bg-action-green/10 text-action-green"
+                                    }`}
+                                  >
+                                    {eqStatus}
+                                  </span>
+                                </div>
+                                <p className="mt-0.5 font-mono text-[10px] text-ink-muted">
+                                  {new Date(log.created_at).toLocaleString()}
+                                </p>
+                                {log.notes ? (
+                                  <p className="mt-1 text-xs text-ink-muted">
+                                    {log.notes}
+                                  </p>
+                                ) : null}
+                                {sigUrl ? (
+                                  <div className="mt-2 flex items-center justify-between gap-2 border-t border-border/70 pt-1.5">
+                                    <span className="text-[10px] font-medium uppercase tracking-wide text-ink-muted">
+                                      Signature
+                                    </span>
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={sigUrl}
+                                      alt={`Signature of ${log.inspector_name}`}
+                                      className="h-7 w-24 rounded border border-border bg-white object-contain p-0.5"
+                                    />
+                                  </div>
+                                ) : null}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : null}
+                  </>
+                )}
+              </section>
+            </div>
+          ) : null}
         </aside>
 
         {/* Right Live Printable Sticker Preview */}
         <section
           aria-label="Printable Sticker Preview"
-          className="flex items-start justify-center rounded-xl border border-border bg-canvas-muted/60 p-4 sm:p-8 lg:col-span-7 print:col-span-12 print:border-0 print:bg-white print:p-0"
+          className="flex flex-col items-center justify-center rounded-xl border border-border bg-canvas-muted/60 p-4 sm:p-8 lg:sticky lg:top-4 lg:col-span-7 print:col-span-12 print:border-0 print:bg-white print:p-0"
         >
           {labelTheme !== "classic" ? (
             <div

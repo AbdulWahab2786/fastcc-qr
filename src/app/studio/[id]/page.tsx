@@ -6,7 +6,7 @@ import { extractUniqueFolders } from "@/lib/qr-utils";
 import { hasSupabaseEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 import type { PlanTier } from "@/types/database";
-import { isUuid, type QrCodeRow } from "@/types/qr";
+import { isUuid, type QrCodeRow, type SopStepRow } from "@/types/qr";
 
 interface StudioPageProps {
   params: Promise<{ id: string }>;
@@ -45,6 +45,23 @@ async function StudioContent({ params }: StudioPageProps) {
   const supabaseConfigured = hasSupabaseEnv();
   const initialRecord = await loadQrRecord(cleanId);
 
+  let initialSteps: SopStepRow[] = [];
+  if (initialRecord && supabaseConfigured) {
+    try {
+      const supabase = await createClient();
+      const { data: stepRows, error: stepsError } = await supabase
+        .from("sop_steps")
+        .select("*")
+        .eq("qr_code_id", initialRecord.id)
+        .order("step_order", { ascending: true });
+      if (!stepsError && stepRows) {
+        initialSteps = stepRows;
+      }
+    } catch {
+      initialSteps = [];
+    }
+  }
+
   let isAuthenticated = false;
   let userPlan: PlanTier | null = null;
   let currentUserId: string | null = null;
@@ -80,6 +97,7 @@ async function StudioContent({ params }: StudioPageProps) {
     <StudioClient
       routeId={cleanId}
       initialRecord={initialRecord}
+      initialSteps={initialSteps}
       supabaseConfigured={supabaseConfigured}
       isAuthenticated={isAuthenticated}
       userPlan={userPlan}

@@ -178,6 +178,8 @@ export function DashboardClient({
   justUpgraded,
 }: DashboardClientProps) {
   const router = useRouter();
+  const [prevInitialQrCodes, setPrevInitialQrCodes] = useState(initialQrCodes);
+  const [prevInitialLogs, setPrevInitialLogs] = useState(initialLogs);
   const [qrCodes, setQrCodes] = useState<QrCodeRow[]>(initialQrCodes);
   const [logs, setLogs] = useState<InspectionLogRow[]>(initialLogs);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
@@ -190,6 +192,29 @@ export function DashboardClient({
   const [nowMs] = useState<number>(() => Date.now());
   const [folderFilter, setFolderFilter] = useState<string>("all");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+
+  if (initialQrCodes !== prevInitialQrCodes) {
+    setPrevInitialQrCodes(initialQrCodes);
+    setQrCodes(initialQrCodes);
+    const validIds = new Set(initialQrCodes.map((qr) => qr.id));
+    setSelectedIds((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (validIds.has(id)) {
+          next.add(id);
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }
+
+  if (initialLogs !== prevInitialLogs) {
+    setPrevInitialLogs(initialLogs);
+    setLogs(initialLogs);
+  }
   const [isBulkPrintOpen, setIsBulkPrintOpen] = useState(false);
   const [bulkPrintUpgradePrompt, setBulkPrintUpgradePrompt] = useState(false);
   const [isBulkImportOpen, setIsBulkImportOpen] = useState(false);
@@ -315,6 +340,44 @@ export function DashboardClient({
     () => filteredQrCodes.filter((qr) => selectedIds.has(qr.id)),
     [filteredQrCodes, selectedIds],
   );
+
+  function applyFilters(
+    nextFolder: string,
+    nextStatus: "all" | EquipmentStatus | "overdue",
+  ) {
+    setFolderFilter(nextFolder);
+    setStatusFilter(nextStatus);
+
+    const nextFolderFiltered =
+      nextFolder === "all"
+        ? qrCodes
+        : qrCodes.filter((qr) => getQrFolder(qr) === nextFolder);
+    const nextVisible =
+      nextStatus === "all"
+        ? nextFolderFiltered
+        : nextStatus === "overdue"
+          ? nextFolderFiltered.filter(
+              (qr) => getScheduleStatus(qr, nowMs).isOverdue,
+            )
+          : nextFolderFiltered.filter(
+              (qr) => (qr.current_status ?? "ok") === nextStatus,
+            );
+    const nextVisibleSet = new Set(nextVisible.map((qr) => qr.id));
+
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (nextVisibleSet.has(id)) {
+          next.add(id);
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }
 
   function handleToggleSelectAll() {
     setSelectedIds((prev) => {
@@ -753,7 +816,7 @@ export function DashboardClient({
         </div>
       </section>
 
-      {/* Equipment & SOP QR Codes */}
+      {/* My Machine QRs */}
       <section aria-labelledby="my-qr-heading" className="mb-10">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -762,15 +825,16 @@ export function DashboardClient({
                 id="my-qr-heading"
                 className="text-base font-semibold tracking-tight text-ink"
               >
-                Equipment &amp; SOP QR Codes
+                My Machine QRs
               </h2>
               <span className="font-mono text-xs text-ink-muted">
                 {filteredQrCodes.length}{" "}
-                {filteredQrCodes.length === 1 ? "record" : "records"}
+                {filteredQrCodes.length === 1 ? "machine" : "machines"}
               </span>
             </div>
             <p className="text-xs text-ink-muted">
-              Select items below to print A4 sticker sheets
+              Select machines below to print bulk A4 stickers or manage their QR
+              labels
             </p>
           </div>
 
@@ -783,8 +847,8 @@ export function DashboardClient({
                   !allowA4Print
                     ? "Upgrade to Pro to print A4 sticker sheets"
                     : selectedQrs.length === 0
-                      ? "Select 1+ QR codes to print"
-                      : "Print A4 sticker sheets for selected QR codes"
+                      ? "Select 1+ Machine QRs below to print"
+                      : "Print A4 sticker sheets for selected Machine QRs"
                 }
                 onClick={() => {
                   if (!allowA4Print) {
@@ -801,7 +865,10 @@ export function DashboardClient({
                 ) : (
                   <Lock className="h-3.5 w-3.5 text-utility-blue" />
                 )}
-                <span>Print A4 Stickers</span>
+                <span>
+                  Print Selected QR Stickers (A4 PDF)
+                  {selectedQrs.length > 0 ? ` · ${selectedQrs.length}` : ""}
+                </span>
                 {!allowA4Print ? (
                   <span className="rounded bg-action-green/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-action-green">
                     Pro
@@ -842,7 +909,7 @@ export function DashboardClient({
                 <select
                   aria-label="Filter QR codes by location folder"
                   value={folderFilter}
-                  onChange={(e) => setFolderFilter(e.target.value)}
+                  onChange={(e) => applyFilters(e.target.value, statusFilter)}
                   className="bg-transparent pr-1 text-xs font-medium text-ink outline-none"
                 >
                   <option value="all">All Folders ({qrCodes.length})</option>
@@ -883,7 +950,7 @@ export function DashboardClient({
                     <button
                       key={pill.id}
                       type="button"
-                      onClick={() => setStatusFilter(pill.id)}
+                      onClick={() => applyFilters(folderFilter, pill.id)}
                       aria-pressed={active}
                       className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
                         active
@@ -1055,13 +1122,10 @@ export function DashboardClient({
             </p>
             <button
               type="button"
-              onClick={() => {
-                setFolderFilter("all");
-                setStatusFilter("all");
-              }}
+              onClick={() => applyFilters("all", "all")}
               className="mt-3 inline-flex items-center rounded-lg border border-border bg-canvas px-3 py-1.5 text-xs font-medium text-ink hover:bg-canvas-muted"
             >
-              Show all QR codes
+              Show all Machine QRs
             </button>
           </div>
         ) : (
@@ -1336,7 +1400,7 @@ export function DashboardClient({
         </section>
       ) : null}
 
-      {/* Inspection Logs */}
+      {/* Worker Inspection Logs */}
       <section aria-labelledby="inspection-logs-heading">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -1344,10 +1408,11 @@ export function DashboardClient({
               id="inspection-logs-heading"
               className="text-base font-semibold tracking-tight text-ink"
             >
-              Inspection Logs
+              Worker Inspection Logs
             </h2>
             <p className="text-xs text-ink-muted">
-              Live frontline worker submissions across your QR codes.
+              Live frontline worker submissions &amp; audit history across your
+              Machine QRs.
             </p>
           </div>
 
@@ -1555,7 +1620,8 @@ export function DashboardClient({
             ) : null}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="font-mono text-xs font-semibold text-ink">
-                {selectedQrs.length} {selectedQrs.length === 1 ? "QR" : "QRs"}{" "}
+                {selectedQrs.length}{" "}
+                {selectedQrs.length === 1 ? "Machine QR" : "Machine QRs"}{" "}
                 selected
               </span>
               <div className="flex items-center gap-2">
@@ -1582,7 +1648,9 @@ export function DashboardClient({
                   ) : (
                     <Lock className="h-3.5 w-3.5" />
                   )}
-                  <span>Print A4 Sticker Sheet</span>
+                  <span>
+                    Print Selected QR Stickers (A4 PDF) · {selectedQrs.length}
+                  </span>
                   {!allowA4Print ? (
                     <span className="rounded bg-white/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-white">
                       Pro
