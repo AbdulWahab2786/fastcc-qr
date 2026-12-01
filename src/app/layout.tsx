@@ -3,7 +3,6 @@ import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { AnalyticsProvider } from "@/components/AnalyticsProvider";
-import { getSiteBaseUrl } from "@/lib/site-url";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -23,7 +22,7 @@ const instrumentSerif = Instrument_Serif({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(getSiteBaseUrl()),
+  metadataBase: new URL("https://qrfast.cc"),
   title: "FastCC QR — Industrial SOP & Inspection QR Codes",
   description:
     "AI-first CaoLiao QR Code alternative for SMB operations, SOP checklists, and frontline inspection logs.",

@@ -107,6 +107,29 @@ async function TemplateDetailContent({
           },
         })),
       },
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          {
+            "@type": "ListItem",
+            position: 1,
+            name: "Home",
+            item: "https://qrfast.cc/",
+          },
+          {
+            "@type": "ListItem",
+            position: 2,
+            name: "Templates",
+            item: "https://qrfast.cc/templates",
+          },
+          {
+            "@type": "ListItem",
+            position: 3,
+            name: template.title,
+            item: `https://qrfast.cc/templates/${template.slug}`,
+          },
+        ],
+      },
     ],
   };
 
