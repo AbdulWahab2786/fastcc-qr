@@ -1,5 +1,11 @@
 import { Suspense } from "react";
+import type { Metadata } from "next";
 import { connection } from "next/server";
+
+export const metadata: Metadata = {
+  title: "QR Studio — FastCC QR",
+  robots: { index: false, follow: false },
+};
 import { StudioClient } from "@/components/StudioClient";
 import { getUserPlanStatus } from "@/lib/billing/plans";
 import { extractUniqueFolders } from "@/lib/qr-utils";

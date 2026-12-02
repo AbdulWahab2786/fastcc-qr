@@ -11,6 +11,9 @@ export const metadata: Metadata = {
   title: "Pricing — FastCC QR",
   description:
     "Transparent INR pricing for industrial QR SOPs, live GPS photo proof, 5-language worker checklists, A4 sticker sheets, and FSSAI/ISO audit PDF exports.",
+  alternates: {
+    canonical: "https://qrfast.cc/pricing",
+  },
 };
 
 async function PricingContent() {

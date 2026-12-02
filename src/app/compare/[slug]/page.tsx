@@ -32,12 +32,18 @@ export async function generateMetadata({
     };
   }
 
+  const canonicalUrl = `https://qrfast.cc/compare/${comparison.slug}`;
+
   return {
     title: comparison.metaTitle,
     description: comparison.metaDescription,
+    alternates: {
+      canonical: canonicalUrl,
+    },
     openGraph: {
       title: comparison.metaTitle,
       description: comparison.metaDescription,
+      url: canonicalUrl,
       type: "article",
     },
   };

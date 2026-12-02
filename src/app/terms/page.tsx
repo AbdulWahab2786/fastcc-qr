@@ -5,6 +5,9 @@ export const metadata: Metadata = {
   title: "Terms & Conditions — FastCC QR",
   description:
     "Terms and Conditions governing Free, Pro, and Business SaaS usage of FastCC QR operated by FastCC Corp., Hyderabad, Telangana, India.",
+  alternates: {
+    canonical: "https://qrfast.cc/terms",
+  },
 };
 
 export default function TermsPage() {

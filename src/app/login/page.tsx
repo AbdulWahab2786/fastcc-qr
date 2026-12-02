@@ -1,5 +1,11 @@
 import { Suspense } from "react";
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+
+export const metadata: Metadata = {
+  title: "Sign In — FastCC QR",
+  robots: { index: false, follow: false },
+};
 import { connection } from "next/server";
 import { LoginForm } from "@/components/LoginForm";
 import { getSafeNextPath } from "@/lib/auth/redirect";

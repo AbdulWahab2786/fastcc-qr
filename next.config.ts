@@ -25,6 +25,17 @@ const nextConfig: NextConfig = {
         destination: "https://qrfast.cc/:path*",
         permanent: true,
       },
+      {
+        source: "/:path*",
+        has: [
+          {
+            type: "host",
+            value: "www.qrfast.cc",
+          },
+        ],
+        destination: "https://qrfast.cc/:path*",
+        permanent: true,
+      },
     ];
   },
 };

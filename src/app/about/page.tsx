@@ -5,6 +5,9 @@ export const metadata: Metadata = {
   title: "About Us — FastCC QR",
   description:
     "FastCC QR by FastCC Corp. — instant QR SOPs, multilingual worker scans, GPS-stamped photo audits, and 1-click audit PDFs for global frontline operations.",
+  alternates: {
+    canonical: "https://qrfast.cc/about",
+  },
 };
 
 export default function AboutPage() {

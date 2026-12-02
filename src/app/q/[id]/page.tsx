@@ -1,5 +1,11 @@
 import { Suspense } from "react";
+import type { Metadata } from "next";
 import { connection } from "next/server";
+
+export const metadata: Metadata = {
+  title: "Worker Inspection — FastCC QR",
+  robots: { index: false, follow: false },
+};
 import { WorkerScanClient } from "@/components/WorkerScanClient";
 import { hasSupabaseEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";

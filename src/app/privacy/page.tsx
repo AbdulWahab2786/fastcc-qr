@@ -5,6 +5,9 @@ export const metadata: Metadata = {
   title: "Privacy Policy — FastCC QR",
   description:
     "How FastCC Corp. collects, processes, and protects account data, QR inspection logs, GPS-stamped photos, and Razorpay billing information on FastCC QR.",
+  alternates: {
+    canonical: "https://qrfast.cc/privacy",
+  },
 };
 
 export default function PrivacyPage() {

@@ -5,6 +5,9 @@ export const metadata: Metadata = {
   title: "Contact Us — FastCC QR",
   description:
     "Reach FastCC Corp. support and legal team for FastCC QR assistance, billing inquiries, or data requests.",
+  alternates: {
+    canonical: "https://qrfast.cc/contact",
+  },
 };
 
 export default function ContactPage() {

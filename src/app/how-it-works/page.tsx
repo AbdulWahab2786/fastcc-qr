@@ -22,6 +22,9 @@ export const metadata: Metadata = {
   title: "How It Works — FastCC QR | Manager Setup & Worker Scan Workflow",
   description:
     "See how operations teams set up AI-powered QR SOPs, print A4 sticker sheets, and collect zero-app, 5-language, GPS-watermarked worker inspections.",
+  alternates: {
+    canonical: "https://qrfast.cc/how-it-works",
+  },
 };
 
 const WORKER_LANGUAGES = [

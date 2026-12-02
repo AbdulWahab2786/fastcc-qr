@@ -5,6 +5,9 @@ export const metadata: Metadata = {
   title: "Refund & Cancellation Policy — FastCC QR",
   description:
     "Subscription billing, cancellation terms, 7-day refund eligibility, and 5–7 business day processing timeline for FastCC QR via Razorpay.",
+  alternates: {
+    canonical: "https://qrfast.cc/refund-policy",
+  },
 };
 
 export default function RefundPolicyPage() {
