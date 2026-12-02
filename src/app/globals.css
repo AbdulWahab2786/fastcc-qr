@@ -25,6 +25,71 @@ body {
   font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
 }
 
+@keyframes directories-marquee-scroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.directories-marquee-mask {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent,
+    black 10%,
+    black 90%,
+    transparent
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black 10%,
+    black 90%,
+    transparent
+  );
+}
+
+.directories-marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: directories-marquee-scroll 32s linear infinite;
+}
+
+.directories-marquee-mask:hover .directories-marquee-track,
+.directories-marquee-mask:focus-within .directories-marquee-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .directories-marquee-mask {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  .directories-marquee-track {
+    animation: none;
+    width: 100%;
+    justify-content: center;
+    will-change: auto;
+  }
+
+  .directories-marquee-group-primary {
+    flex-shrink: 1;
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 100%;
+    padding-inline: 1rem;
+  }
+
+  .directories-marquee-clone {
+    display: none;
+  }
+}
+
 @media print {
   @page {
     margin: 8mm;

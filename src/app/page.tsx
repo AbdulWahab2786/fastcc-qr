@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { HomeWorkbench } from "@/components/HomeWorkbench";
 import { LandingShowcase } from "@/components/LandingShowcase";
+import { DirectoriesMarquee } from "@/components/DirectoriesMarquee";
 
 export const metadata: Metadata = {
   title:
@@ -57,6 +58,7 @@ export default function HomePage({ searchParams }: HomePageProps) {
         <HomeContent searchParams={searchParams} />
       </Suspense>
       <LandingShowcase />
+      <DirectoriesMarquee />
     </main>
   );
 }
