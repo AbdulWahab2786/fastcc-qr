@@ -28,6 +28,13 @@ export type UserPlanInsert =
 export type UserPlanUpdate =
   Database["public"]["Tables"]["user_plans"]["Update"];
 
+export type WorkspaceApiKeyRow =
+  Database["public"]["Tables"]["workspace_api_keys"]["Row"];
+export type WebhookEndpointRow =
+  Database["public"]["Tables"]["webhook_endpoints"]["Row"];
+export type WebhookDeliveryRow =
+  Database["public"]["Tables"]["webhook_deliveries"]["Row"];
+
 export type { PlanTier };
 
 export interface StepResult {

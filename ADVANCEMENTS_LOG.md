@@ -27,7 +27,7 @@ Permanent engineering record of production milestones, feature advancements, dat
   - <Risk 1 & mitigation>
 - **Verification Checklist**:
   - [ ] `npx tsc --noEmit`
-  - [ ] `npm run lint`
+  - [x] `npm run lint`
   - [ ] `npm run build -- --webpack`
   - [ ] Manual QA
 ```
@@ -82,3 +82,38 @@ Permanent engineering record of production milestones, feature advancements, dat
   - `ADVANCEMENTS_LOG.md`
 - **DB Migrations**: None
 - **Regression Risk Areas**: Documentation-only.
+
+---
+
+## Phase C: Agent-Ready Post-Audit Ops
+
+### [TASK-05] — Workspace REST API (`/api/v1/*`), Transactional Outbox Webhooks + DLQ, and Streamable HTTP MCP Server (`/api/mcp`)
+- **Date**: 2026-12-03
+- **Commit Hash**: `pending`
+- **Files Modified / Created**:
+  - `supabase/migrations/008_agent_ops_api_webhooks.sql`
+  - `src/types/database.ts`, `src/types/qr.ts`
+  - `src/lib/billing/constants.ts`, `src/proxy.ts`, `.env.example`
+  - `src/lib/ssrf-guard.ts`
+  - `src/lib/agent-ops/constants.ts`, `src/lib/agent-ops/crypto.ts`, `src/lib/agent-ops/auth.ts`, `src/lib/agent-ops/dashboard-auth.ts`, `src/lib/agent-ops/workspace-service.ts`, `src/lib/agent-ops/webhook-dispatcher.ts`
+  - `src/lib/mcp/server.ts`, `src/app/api/mcp/route.ts`
+  - `src/app/api/v1/assets/route.ts`, `src/app/api/v1/inspections/route.ts`, `src/app/api/v1/health/route.ts`
+  - `src/app/api/internal/webhooks/sweep/route.ts`
+  - `src/app/api/agent-ops/keys/route.ts`, `src/app/api/agent-ops/webhooks/route.ts`, `src/app/api/agent-ops/webhooks/[id]/test/route.ts`, `src/app/api/agent-ops/webhooks/[id]/rotate-secret/route.ts`, `src/app/api/agent-ops/deliveries/route.ts`, `src/app/api/agent-ops/deliveries/[id]/replay/route.ts`
+  - `src/app/api/worker/submit-inspection/route.ts`
+  - `src/components/AgentOpsPanel.tsx`, `src/components/DashboardClient.tsx`, `src/components/PricingClient.tsx`, `src/app/globals.css`
+  - `scripts/run-agent-ops-evals.mjs`, `scripts/eval-agent-ops.ts`
+- **DB Migrations**: `supabase/migrations/008_agent_ops_api_webhooks.sql` (`workspace_api_keys`, `webhook_endpoints`, `webhook_deliveries`, `api_rate_limits`, atomic `enqueue_inspection_webhook_events` trigger, `claim_webhook_deliveries` `FOR UPDATE OF d SKIP LOCKED` RPC, `record_webhook_delivery_result` RPC, `prepare_webhook_delivery_replay` RPC, `check_workspace_api_rate_limit` RPC).
+- **Environment Variables**:
+  - Optional: `WEBHOOK_ENCRYPTION_KEY` (32-byte key / passphrase for AES-256-GCM encryption of `webhook_endpoints.signing_secret`; falls back to SHA-256 derived key from `SUPABASE_SERVICE_ROLE_KEY`).
+  - Optional: `CRON_SECRET` (Bearer token protecting `/api/internal/webhooks/sweep` for external retry sweeps).
+- **Regression Risk Areas**:
+  - **Frontline Worker Latency (`/q/[id]` & `/api/worker/submit-inspection`)**: Outbox enqueue runs atomically in Postgres `AFTER INSERT` trigger (`trg_inspection_logs_z_enqueue_webhooks`) and outbound HTTP dispatch runs inside Next.js `after()` with a 5s timeout + 16KB body cap, keeping worker `200 OK` responses unaffected even if all webhook targets are offline or `008` is not yet applied.
+  - **SSRF & DNS Rebinding**: `src/lib/ssrf-guard.ts` enforces HTTPS in production, blocks loopback/private/link-local/metadata/CGNAT/ULA/IPv4-mapped IPv6 ranges and `qrfast.cc` self-loops, injects socket-level `lookup` verification, and rejects `3xx` redirects.
+  - **Plan Gating & Scope Isolation**: Pro (`60 req/min`, 5 keys, 5 webhooks) and Business (`240 req/min`, 20 keys, 20 webhooks) enforced via `resolveEffectivePlan()`; read-only API keys cannot call `POST /api/v1/assets` or `create_qr_asset`; all queries strictly filter by authenticated `ownerId`.
+  - **Vercel Hobby Compatibility**: No `vercel.json` 1-minute cron added; retries are drained via `after()`, Dashboard opportunistic `?flush=1`, 1-click DLQ replay, or external cron hitting `/api/internal/webhooks/sweep`.
+- **Verification Checklist**:
+  - [x] `node scripts/run-agent-ops-evals.mjs` (5/5 passed)
+  - [x] `npx tsc --noEmit` (exit 0)
+  - [x] `npm run lint`
+  - [x] `npm run build -- --webpack` (exit 0)

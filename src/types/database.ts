@@ -9,6 +9,18 @@ export type Json =
 export type InspectionStatus = "pass" | "fail" | "issue";
 export type EquipmentStatus = "ok" | "maintenance" | "faulty";
 export type PlanTier = "free" | "pro" | "business";
+export type ApiKeyScope = "read" | "write";
+export type WebhookEventType =
+  | "inspection.logged"
+  | "inspection.failed"
+  | "duplicate_photo.flagged"
+  | "webhook.test";
+export type WebhookDeliveryStatus =
+  | "pending"
+  | "delivering"
+  | "delivered"
+  | "retrying"
+  | "dead_letter";
 
 export interface Database {
   public: {
@@ -266,6 +278,186 @@ export interface Database {
         };
         Relationships: [];
       };
+      workspace_api_keys: {
+        Row: {
+          id: string;
+          owner_id: string;
+          name: string;
+          key_prefix: string;
+          key_hash: string;
+          scopes: string[];
+          last_used_at: string | null;
+          revoked_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          owner_id: string;
+          name: string;
+          key_prefix: string;
+          key_hash: string;
+          scopes?: string[];
+          last_used_at?: string | null;
+          revoked_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          owner_id?: string;
+          name?: string;
+          key_prefix?: string;
+          key_hash?: string;
+          scopes?: string[];
+          last_used_at?: string | null;
+          revoked_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      webhook_endpoints: {
+        Row: {
+          id: string;
+          owner_id: string;
+          name: string;
+          url: string;
+          signing_secret: string;
+          secret_last4: string;
+          subscribed_events: string[];
+          enabled: boolean;
+          consecutive_failures: number;
+          circuit_open_until: string | null;
+          last_delivery_at: string | null;
+          last_status_code: number | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          owner_id: string;
+          name?: string;
+          url: string;
+          signing_secret: string;
+          secret_last4: string;
+          subscribed_events?: string[];
+          enabled?: boolean;
+          consecutive_failures?: number;
+          circuit_open_until?: string | null;
+          last_delivery_at?: string | null;
+          last_status_code?: number | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          owner_id?: string;
+          name?: string;
+          url?: string;
+          signing_secret?: string;
+          secret_last4?: string;
+          subscribed_events?: string[];
+          enabled?: boolean;
+          consecutive_failures?: number;
+          circuit_open_until?: string | null;
+          last_delivery_at?: string | null;
+          last_status_code?: number | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      webhook_deliveries: {
+        Row: {
+          id: string;
+          owner_id: string;
+          endpoint_id: string;
+          event_id: string;
+          event_type: WebhookEventType;
+          inspection_log_id: string | null;
+          qr_code_id: string | null;
+          idempotency_key: string;
+          payload: Json;
+          status: WebhookDeliveryStatus;
+          attempt_count: number;
+          max_attempts: number;
+          next_retry_at: string | null;
+          claimed_at: string | null;
+          delivered_at: string | null;
+          response_status: number | null;
+          latency_ms: number | null;
+          last_error: string | null;
+          response_body_snippet: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          owner_id: string;
+          endpoint_id: string;
+          event_id: string;
+          event_type: WebhookEventType;
+          inspection_log_id?: string | null;
+          qr_code_id?: string | null;
+          idempotency_key: string;
+          payload: Json;
+          status?: WebhookDeliveryStatus;
+          attempt_count?: number;
+          max_attempts?: number;
+          next_retry_at?: string | null;
+          claimed_at?: string | null;
+          delivered_at?: string | null;
+          response_status?: number | null;
+          latency_ms?: number | null;
+          last_error?: string | null;
+          response_body_snippet?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          owner_id?: string;
+          endpoint_id?: string;
+          event_id?: string;
+          event_type?: WebhookEventType;
+          inspection_log_id?: string | null;
+          qr_code_id?: string | null;
+          idempotency_key?: string;
+          payload?: Json;
+          status?: WebhookDeliveryStatus;
+          attempt_count?: number;
+          max_attempts?: number;
+          next_retry_at?: string | null;
+          claimed_at?: string | null;
+          delivered_at?: string | null;
+          response_status?: number | null;
+          latency_ms?: number | null;
+          last_error?: string | null;
+          response_body_snippet?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      api_rate_limits: {
+        Row: {
+          bucket_key: string;
+          request_count: number;
+          window_start: string;
+        };
+        Insert: {
+          bucket_key: string;
+          request_count?: number;
+          window_start?: string;
+        };
+        Update: {
+          bucket_key?: string;
+          request_count?: number;
+          window_start?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
@@ -322,6 +514,43 @@ export interface Database {
           plan_expires_at: string | null;
           updated_at: string;
         };
+      };
+      claim_webhook_deliveries: {
+        Args: {
+          p_limit?: number;
+          p_owner_id?: string | null;
+        };
+        Returns: Database["public"]["Tables"]["webhook_deliveries"]["Row"][];
+      };
+      record_webhook_delivery_result: {
+        Args: {
+          p_delivery_id: string;
+          p_success: boolean;
+          p_response_status?: number | null;
+          p_latency_ms?: number | null;
+          p_last_error?: string | null;
+          p_response_snippet?: string | null;
+        };
+        Returns: Database["public"]["Tables"]["webhook_deliveries"]["Row"];
+      };
+      prepare_webhook_delivery_replay: {
+        Args: {
+          p_delivery_id: string;
+          p_owner_id: string;
+        };
+        Returns: Database["public"]["Tables"]["webhook_deliveries"]["Row"] | null;
+      };
+      check_workspace_api_rate_limit: {
+        Args: {
+          p_owner_id: string;
+          p_limit: number;
+          p_window_seconds?: number;
+        };
+        Returns: {
+          allowed: boolean;
+          remaining: number;
+          reset_at: string;
+        }[];
       };
     };
     Enums: Record<string, never>;

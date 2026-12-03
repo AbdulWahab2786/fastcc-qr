@@ -90,6 +90,54 @@ body {
   }
 }
 
+@keyframes fastcc-hit-stop {
+  0% {
+    transform: scale(0.986);
+    opacity: 0.92;
+  }
+  45% {
+    transform: scale(1.007);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes fastcc-status-flash {
+  0% {
+    transform: scale(0.96);
+    opacity: 0.75;
+  }
+  60% {
+    transform: scale(1.03);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.fastcc-hit-stop {
+  animation: fastcc-hit-stop 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.fastcc-status-flash {
+  animation: fastcc-status-flash 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fastcc-hit-stop,
+  .fastcc-status-flash {
+    animation: none;
+    will-change: auto;
+  }
+}
+
 @media print {
   @page {
     margin: 8mm;

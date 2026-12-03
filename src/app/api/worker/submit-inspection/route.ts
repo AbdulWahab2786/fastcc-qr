@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
+import { dispatchPendingWebhookDeliveries } from "@/lib/agent-ops/webhook-dispatcher";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasSupabaseEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
@@ -256,6 +257,17 @@ export async function POST(request: Request) {
     } catch {
       // Ignore if migration 007 (last_scanned_by) is not yet applied.
     }
+  }
+
+  if (admin && qrRow.user_id) {
+    const ownerId = qrRow.user_id;
+    after(async () => {
+      try {
+        await dispatchPendingWebhookDeliveries({ ownerId, limit: 10 });
+      } catch {
+        // Non-fatal: cron/sweep fallback delivers pending outbox items.
+      }
+    });
   }
 
   return NextResponse.json({

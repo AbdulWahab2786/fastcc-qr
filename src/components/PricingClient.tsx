@@ -232,6 +232,12 @@ const COMPARISON_MATRIX: {
     business: "Unlimited + Multi-Branch",
   },
   {
+    feature: "Agent Ops: REST API, HMAC Webhooks & MCP Server",
+    free: false,
+    pro: "Included (60 req/min)",
+    business: "Included (240 req/min)",
+  },
+  {
     feature: "Support",
     free: "Standard",
     pro: "Email Support",

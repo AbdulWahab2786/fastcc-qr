@@ -20,6 +20,12 @@ export interface PlanSpec {
   csvExport: boolean;
   a4BulkPrint: boolean;
   auditPdfMaxLogs: number | null;
+  apiAccess: boolean;
+  webhookAccess: boolean;
+  mcpAccess: boolean;
+  apiRateLimitPerMin: number;
+  maxApiKeys: number;
+  maxWebhookEndpoints: number;
 }
 
 export const PLAN_SPECS: Record<PlanTier, PlanSpec> = {
@@ -35,6 +41,12 @@ export const PLAN_SPECS: Record<PlanTier, PlanSpec> = {
     csvExport: false,
     a4BulkPrint: false,
     auditPdfMaxLogs: 5,
+    apiAccess: false,
+    webhookAccess: false,
+    mcpAccess: false,
+    apiRateLimitPerMin: 0,
+    maxApiKeys: 0,
+    maxWebhookEndpoints: 0,
   },
   pro: {
     id: "pro",
@@ -48,6 +60,12 @@ export const PLAN_SPECS: Record<PlanTier, PlanSpec> = {
     csvExport: true,
     a4BulkPrint: true,
     auditPdfMaxLogs: null,
+    apiAccess: true,
+    webhookAccess: true,
+    mcpAccess: true,
+    apiRateLimitPerMin: 60,
+    maxApiKeys: 5,
+    maxWebhookEndpoints: 5,
   },
   business: {
     id: "business",
@@ -61,6 +79,12 @@ export const PLAN_SPECS: Record<PlanTier, PlanSpec> = {
     csvExport: true,
     a4BulkPrint: true,
     auditPdfMaxLogs: null,
+    apiAccess: true,
+    webhookAccess: true,
+    mcpAccess: true,
+    apiRateLimitPerMin: 240,
+    maxApiKeys: 20,
+    maxWebhookEndpoints: 20,
   },
 };
 
@@ -109,4 +133,20 @@ export function canExportCsv(plan: PlanTier): boolean {
 
 export function getAuditPdfMaxLogs(plan: PlanTier): number | null {
   return PLAN_SPECS[plan].auditPdfMaxLogs;
+}
+
+export function canUseAgentOps(plan: PlanTier): boolean {
+  return PLAN_SPECS[plan].apiAccess && PLAN_SPECS[plan].webhookAccess && PLAN_SPECS[plan].mcpAccess;
+}
+
+export function getApiRateLimitPerMin(plan: PlanTier): number {
+  return PLAN_SPECS[plan].apiRateLimitPerMin;
+}
+
+export function getMaxApiKeys(plan: PlanTier): number {
+  return PLAN_SPECS[plan].maxApiKeys;
+}
+
+export function getMaxWebhookEndpoints(plan: PlanTier): number {
+  return PLAN_SPECS[plan].maxWebhookEndpoints;
 }

@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { BulkImportModal } from "@/components/BulkImportModal";
 import { BulkPrintModal } from "@/components/BulkPrintModal";
+import { AgentOpsPanel } from "@/components/AgentOpsPanel";
 import { StaffAccessPanel } from "@/components/StaffAccessPanel";
 import { trackEvent } from "@/components/AnalyticsProvider";
 import {
@@ -1477,6 +1478,9 @@ export function DashboardClient({
 
       {/* Staff Access (4-Digit PIN) */}
       <StaffAccessPanel />
+
+      {/* Agent Ops & Integrations (REST API + HMAC Webhooks + MCP) */}
+      <AgentOpsPanel plan={plan} />
 
       {/* Worker Inspection Logs */}
       <section aria-labelledby="inspection-logs-heading">
