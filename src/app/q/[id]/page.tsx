@@ -1,14 +1,23 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { connection } from "next/server";
 
 export const metadata: Metadata = {
   title: "Worker Inspection — FastCC QR",
   robots: { index: false, follow: false },
 };
-import { WorkerScanClient } from "@/components/WorkerScanClient";
+import {
+  WorkerScanClient,
+  type WorkerPinLockState,
+} from "@/components/WorkerScanClient";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { hasSupabaseEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
+import {
+  getVerifiedStaffGrant,
+  WORKER_SESSION_COOKIE_NAME,
+} from "@/lib/worker-session";
 import { isUuid, type QrCodeRow, type SopStepRow } from "@/types/qr";
 
 interface WorkerQrPageProps {
@@ -26,10 +35,16 @@ function normalizeRouteId(rawId: string): string {
 async function loadWorkerQrData(rawId: string): Promise<{
   record: QrCodeRow | null;
   steps: SopStepRow[];
+  pinLock: WorkerPinLockState;
 }> {
+  const defaultPinLock: WorkerPinLockState = {
+    required: false,
+    unlocked: true,
+    staffName: null,
+  };
   const cleanId = normalizeRouteId(rawId);
   if (!cleanId || !hasSupabaseEnv()) {
-    return { record: null, steps: [] };
+    return { record: null, steps: [], pinLock: defaultPinLock };
   }
 
   try {
@@ -40,7 +55,7 @@ async function loadWorkerQrData(rawId: string): Promise<{
       : await query.eq("short_code", cleanId).maybeSingle();
 
     if (qrError || !qrRow) {
-      return { record: null, steps: [] };
+      return { record: null, steps: [], pinLock: defaultPinLock };
     }
 
     try {
@@ -49,6 +64,61 @@ async function loadWorkerQrData(rawId: string): Promise<{
       });
     } catch {
       // Never block frontline worker view if scan tracking RPC fails.
+    }
+
+    let pinLock: WorkerPinLockState = defaultPinLock;
+    if (qrRow.user_id) {
+      let requirePin = false;
+      let pinVersion = 1;
+      const admin = createAdminClient();
+
+      if (admin) {
+        const { data: ws } = await admin
+          .from("workspace_settings")
+          .select("require_staff_pin, pin_version")
+          .eq("owner_id", qrRow.user_id)
+          .maybeSingle();
+        requirePin = ws?.require_staff_pin ?? false;
+        pinVersion = ws?.pin_version ?? 1;
+      } else {
+        const { data: reqRows } = await supabase.rpc("get_qr_pin_requirement", {
+          p_owner_id: qrRow.user_id,
+        });
+        const first = Array.isArray(reqRows) ? reqRows[0] : null;
+        requirePin = first?.require_staff_pin ?? false;
+        pinVersion = first?.pin_version ?? 1;
+      }
+
+      if (requirePin) {
+        const cookieStore = await cookies();
+        const rawCookie = cookieStore.get(WORKER_SESSION_COOKIE_NAME)?.value;
+        const grant = getVerifiedStaffGrant(
+          rawCookie,
+          qrRow.user_id,
+          pinVersion,
+        );
+
+        let verifiedName: string | null = null;
+        if (grant && admin) {
+          const { data: staffRow } = await admin
+            .from("staff_pins")
+            .select("staff_name, is_active")
+            .eq("id", grant.staffId)
+            .eq("owner_id", qrRow.user_id)
+            .maybeSingle();
+          if (staffRow?.is_active) {
+            verifiedName = staffRow.staff_name;
+          }
+        } else if (grant) {
+          verifiedName = grant.staffName;
+        }
+
+        pinLock = {
+          required: true,
+          unlocked: Boolean(verifiedName),
+          staffName: verifiedName,
+        };
+      }
     }
 
     const { data: stepRows, error: stepsError } = await supabase
@@ -60,9 +130,10 @@ async function loadWorkerQrData(rawId: string): Promise<{
     return {
       record: qrRow,
       steps: !stepsError && stepRows ? stepRows : [],
+      pinLock,
     };
   } catch {
-    return { record: null, steps: [] };
+    return { record: null, steps: [], pinLock: defaultPinLock };
   }
 }
 
@@ -71,7 +142,7 @@ async function WorkerQrContent({ params }: WorkerQrPageProps) {
   const { id } = await params;
   const cleanId = normalizeRouteId(id);
   const supabaseConfigured = hasSupabaseEnv();
-  const { record, steps } = await loadWorkerQrData(cleanId);
+  const { record, steps, pinLock } = await loadWorkerQrData(cleanId);
 
   return (
     <WorkerScanClient
@@ -79,6 +150,7 @@ async function WorkerQrContent({ params }: WorkerQrPageProps) {
       initialRecord={record}
       initialSteps={steps}
       supabaseConfigured={supabaseConfigured}
+      initialPinLock={pinLock}
     />
   );
 }

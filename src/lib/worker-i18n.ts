@@ -107,6 +107,18 @@ export interface WorkerStrings {
   maintenanceNeededTitle: string;
   sendWhatsappAlert: string;
   submitAnotherLog: string;
+
+  // Staff PIN gate & Photo verification
+  pinGateTitle: string;
+  pinGateSubtitle: string;
+  pinGateReadOnlyNotice: string;
+  unlockWithPin: string;
+  verifyingPin: string;
+  clearPin: string;
+  invalidPinError: string;
+  tooManyAttemptsError: string;
+  verifiedStaffBadge: string;
+  duplicatePhotoWarning: string;
 }
 
 const DICTIONARY: Record<WorkerLang, WorkerStrings> = {
@@ -192,6 +204,19 @@ const DICTIONARY: Record<WorkerLang, WorkerStrings> = {
     maintenanceNeededTitle: "Maintenance Needed — Notify Manager",
     sendWhatsappAlert: "Send Instant Alert on WhatsApp",
     submitAnotherLog: "Submit Another Log",
+    pinGateTitle: "Staff PIN Required",
+    pinGateSubtitle:
+      "Enter your 4-digit staff PIN to unlock inspection logging on this device for 30 days.",
+    pinGateReadOnlyNotice:
+      "SOP instructions are visible below in read-only mode until unlocked.",
+    unlockWithPin: "Unlock Inspection Form",
+    verifyingPin: "Verifying PIN...",
+    clearPin: "Clear",
+    invalidPinError: "Invalid 4-digit PIN. Please try again.",
+    tooManyAttemptsError: "Too many failed attempts. Locked for 15 minutes.",
+    verifiedStaffBadge: "Verified Staff",
+    duplicatePhotoWarning:
+      "Duplicate photo detected and flagged for manager review.",
   },
   hi: {
     statusOkBadge: "चालू हालत (OK)",
@@ -275,6 +300,19 @@ const DICTIONARY: Record<WorkerLang, WorkerStrings> = {
     maintenanceNeededTitle: "मरम्मत ज़रूरी — मैनेजर को बताएं",
     sendWhatsappAlert: "WhatsApp पर तुरंत अलर्ट भेजें",
     submitAnotherLog: "एक और जाँच दर्ज करें",
+    pinGateTitle: "स्टाफ़ PIN आवश्यक है",
+    pinGateSubtitle:
+      "इस डिवाइस पर 30 दिनों के लिए निरीक्षण लॉग अनलॉक करने हेतु अपना 4-अंकीय PIN दर्ज करें।",
+    pinGateReadOnlyNotice:
+      "अनलॉक होने तक नीचे SOP निर्देश केवल पढ़ने के लिए दिखाई दे रहे हैं।",
+    unlockWithPin: "निरीक्षण फ़ॉर्म अनलॉक करें",
+    verifyingPin: "PIN जाँचा जा रहा है...",
+    clearPin: "साफ़ करें",
+    invalidPinError: "अमान्य 4-अंकीय PIN। कृपया पुनः प्रयास करें।",
+    tooManyAttemptsError: "बहुत अधिक गलत प्रयास। 15 मिनट के लिए लॉक।",
+    verifiedStaffBadge: "सत्यापित स्टाफ़",
+    duplicatePhotoWarning:
+      "डुप्लिकेट फ़ोटो की पहचान हुई और प्रबंधक समीक्षा के लिए चिह्नित किया गया।",
   },
   te: {
     statusOkBadge: "పనిచేస్తోంది (OK)",
@@ -358,6 +396,19 @@ const DICTIONARY: Record<WorkerLang, WorkerStrings> = {
     maintenanceNeededTitle: "మరమ్మత్తు అవసరం — మేనేజర్‌కు తెలపండి",
     sendWhatsappAlert: "WhatsApp లో వెంటనే అలర్ట్ పంపండి",
     submitAnotherLog: "మరో తనిఖీ నమోదు చేయండి",
+    pinGateTitle: "సిబ్బంది PIN అవసరం",
+    pinGateSubtitle:
+      "ఈ పరికరంలో 30 రోజుల పాటు తనిఖీ లాగింగ్ అన్‌లాక్ చేయడానికి మీ 4-అంకెల PIN నమోదు చేయండి.",
+    pinGateReadOnlyNotice:
+      "అన్‌లాక్ అయ్యే వరకు దిగువ SOP సూచనలు చదవడానికి మాత్రమే కనిపిస్తాయి.",
+    unlockWithPin: "తనిఖీ ఫారమ్ అన్‌లాక్ చేయండి",
+    verifyingPin: "PIN ధృవీకరిస్తోంది...",
+    clearPin: "క్లియర్",
+    invalidPinError: "తప్పు 4-అంకెల PIN. దయచేసి మళ్లీ ప్రయత్నించండి.",
+    tooManyAttemptsError: "చాలా తప్పు ప్రయత్నాలు. 15 నిమిషాలు లాక్ చేయబడింది.",
+    verifiedStaffBadge: "ధృవీకరించబడిన సిబ్బంది",
+    duplicatePhotoWarning:
+      "నకిలీ ఫోటో గుర్తించబడింది మరియు మేనేజర్ సమీక్షకు ఫ్లాగ్ చేయబడింది.",
   },
   mr: {
     statusOkBadge: "चालू स्थिती (OK)",
@@ -441,6 +492,19 @@ const DICTIONARY: Record<WorkerLang, WorkerStrings> = {
     maintenanceNeededTitle: "दुरुस्ती आवश्यक — मॅनेजरला कळवा",
     sendWhatsappAlert: "WhatsApp वर तात्काळ अलर्ट पाठवा",
     submitAnotherLog: "दुसरी तपासणी नोंदवा",
+    pinGateTitle: "कर्मचारी PIN आवश्यक आहे",
+    pinGateSubtitle:
+      "या डिव्हाइसवर 30 दिवसांसाठी तपासणी लॉग अनलॉक करण्यासाठी तुमचा 4-अंकी PIN टाका.",
+    pinGateReadOnlyNotice:
+      "अनलॉक होईपर्यंत खालील SOP सूचना फक्त वाचण्यासाठी दिसतील.",
+    unlockWithPin: "तपासणी फॉर्म अनलॉक करा",
+    verifyingPin: "PIN तपासत आहे...",
+    clearPin: "पुसा",
+    invalidPinError: "चुकीचा 4-अंकी PIN. कृपया पुन्हा प्रयत्न करा.",
+    tooManyAttemptsError: "खूप चुकीचे प्रयत्न. 15 मिनिटांसाठी लॉक केले आहे.",
+    verifiedStaffBadge: "सत्यापित कर्मचारी",
+    duplicatePhotoWarning:
+      "डुप्लिकेट फोटो आढळला आणि व्यवस्थापक तपासणीसाठी चिन्हांकित केला.",
   },
   ta: {
     statusOkBadge: "இயங்கும் நிலை (OK)",
@@ -524,6 +588,19 @@ const DICTIONARY: Record<WorkerLang, WorkerStrings> = {
     maintenanceNeededTitle: "பராமரிப்பு தேவை — மேலாளருக்குத் தெரிவிக்கவும்",
     sendWhatsappAlert: "WhatsApp-இல் உடனடி எச்சரிக்கை அனுப்பு",
     submitAnotherLog: "மற்றொரு ஆய்வைப் பதிவு செய்",
+    pinGateTitle: "பணியாளர் PIN தேவை",
+    pinGateSubtitle:
+      "இந்த சாதனத்தில் 30 நாட்களுக்கு ஆய்வுப் பதிவைத் திறக்க உங்கள் 4-இலக்க PIN-ஐ உள்ளிடவும்.",
+    pinGateReadOnlyNotice:
+      "திறக்கப்படும் வரை கீழே உள்ள SOP வழிமுறைகள் படிக்க மட்டுமே தெரியும்.",
+    unlockWithPin: "ஆய்வுப் படிவத்தைத் திறக்கவும்",
+    verifyingPin: "PIN சரிபார்க்கப்படுகிறது...",
+    clearPin: "அழி",
+    invalidPinError: "தவறான 4-இலக்க PIN. மீண்டும் முயற்சிக்கவும்.",
+    tooManyAttemptsError: "அதிக தவறான முயற்சிகள். 15 நிமிடங்களுக்கு பூட்டப்பட்டது.",
+    verifiedStaffBadge: "சரிபார்க்கப்பட்ட பணியாளர்",
+    duplicatePhotoWarning:
+      "நகல் புகைப்படம் கண்டறியப்பட்டு மேலாளர் மதிப்பாய்வுக்குக் குறிக்கப்பட்டது.",
   },
 };
 

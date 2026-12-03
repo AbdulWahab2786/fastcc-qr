@@ -120,6 +120,9 @@ export interface Database {
           equipment_status: EquipmentStatus;
           notes: string | null;
           photo_url: string | null;
+          photo_hash: string | null;
+          is_duplicate_photo: boolean;
+          verified_staff_id: string | null;
           step_results: Json;
           created_at: string;
         };
@@ -131,6 +134,9 @@ export interface Database {
           equipment_status?: EquipmentStatus;
           notes?: string | null;
           photo_url?: string | null;
+          photo_hash?: string | null;
+          is_duplicate_photo?: boolean;
+          verified_staff_id?: string | null;
           step_results?: Json;
           created_at?: string;
         };
@@ -142,6 +148,9 @@ export interface Database {
           equipment_status?: EquipmentStatus;
           notes?: string | null;
           photo_url?: string | null;
+          photo_hash?: string | null;
+          is_duplicate_photo?: boolean;
+          verified_staff_id?: string | null;
           step_results?: Json;
           created_at?: string;
         };
@@ -154,6 +163,75 @@ export interface Database {
             referencedColumns: ["id"];
           },
         ];
+      };
+      workspace_settings: {
+        Row: {
+          owner_id: string;
+          require_staff_pin: boolean;
+          pin_version: number;
+          updated_at: string;
+        };
+        Insert: {
+          owner_id: string;
+          require_staff_pin?: boolean;
+          pin_version?: number;
+          updated_at?: string;
+        };
+        Update: {
+          owner_id?: string;
+          require_staff_pin?: boolean;
+          pin_version?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      staff_pins: {
+        Row: {
+          id: string;
+          owner_id: string;
+          staff_name: string;
+          pin_hash: string;
+          is_active: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          owner_id: string;
+          staff_name: string;
+          pin_hash: string;
+          is_active?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          owner_id?: string;
+          staff_name?: string;
+          pin_hash?: string;
+          is_active?: boolean;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      pin_verification_attempts: {
+        Row: {
+          attempt_key: string;
+          failed_count: number;
+          locked_until: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          attempt_key: string;
+          failed_count?: number;
+          locked_until?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          attempt_key?: string;
+          failed_count?: number;
+          locked_until?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
       };
       user_plans: {
         Row: {
@@ -188,6 +266,15 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      get_qr_pin_requirement: {
+        Args: {
+          p_owner_id: string;
+        };
+        Returns: {
+          require_staff_pin: boolean;
+          pin_version: number;
+        }[];
+      };
       increment_qr_scan: {
         Args: {
           p_short_code: string;

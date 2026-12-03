@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowRight,
   Calendar,
   Check,
@@ -33,6 +34,7 @@ import {
 } from "lucide-react";
 import { BulkImportModal } from "@/components/BulkImportModal";
 import { BulkPrintModal } from "@/components/BulkPrintModal";
+import { StaffAccessPanel } from "@/components/StaffAccessPanel";
 import { trackEvent } from "@/components/AnalyticsProvider";
 import {
   AUDIT_DATE_RANGE_OPTIONS,
@@ -612,6 +614,7 @@ export function DashboardClient({
       "Status",
       "Notes",
       "Photo URL",
+      "Duplicate Photo",
       "Submitted At",
     ];
 
@@ -624,6 +627,7 @@ export function DashboardClient({
         log.status,
         log.notes ?? "",
         log.photo_url ?? "",
+        log.is_duplicate_photo ? "Yes" : "No",
         log.created_at,
       ]
         .map((cell) => escapeCsvCell(String(cell)))
@@ -1400,6 +1404,9 @@ export function DashboardClient({
         </section>
       ) : null}
 
+      {/* Staff Access (4-Digit PIN) */}
+      <StaffAccessPanel />
+
       {/* Worker Inspection Logs */}
       <section aria-labelledby="inspection-logs-heading">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -1537,6 +1544,12 @@ export function DashboardClient({
                                 />
                                 <span>View Photo</span>
                               </a>
+                            ) : null}
+                            {log.is_duplicate_photo ? (
+                              <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                                <AlertTriangle className="h-3 w-3 shrink-0 text-amber-600" />
+                                Duplicate Photo Flagged
+                              </span>
                             ) : null}
                           </div>
                         </td>

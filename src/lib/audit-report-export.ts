@@ -450,6 +450,7 @@ export function exportAuditReportPdf(
         log.photo_url && SAFE_HTTP_URL_PATTERN.test(log.photo_url.trim())
           ? log.photo_url.trim()
           : null;
+      const isDuplicatePhoto = log.is_duplicate_photo === true;
 
       const dateObj = new Date(log.created_at);
       const dateStr = Number.isNaN(dateObj.getTime())
@@ -477,11 +478,13 @@ export function exportAuditReportPdf(
       ) as string[];
 
       const lineH = 3.8;
+      const extraPhotoLines =
+        (safePhotoUrl ? 1.3 : 0) + (isDuplicatePhoto ? 1.2 : 0);
       const textBlockHeight =
         Math.max(
           timeStr ? 2 : 1,
           workerLines.length,
-          noteLines.length + (safePhotoUrl ? 1.3 : 0),
+          noteLines.length + extraPhotoLines,
         ) * lineH;
       const sigHeight = signatureUrl ? 15 : 0;
       const rowHeight = Math.max(14, textBlockHeight + 6, sigHeight + 5);
@@ -574,6 +577,17 @@ export function exportAuditReportPdf(
         });
       }
 
+      if (isDuplicatePhoto) {
+        const dupY =
+          topTextY +
+          noteLines.length * lineH +
+          (safePhotoUrl ? 4.8 : 0.8);
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(7);
+        doc.setTextColor(180, 83, 9);
+        doc.text("DUPLICATE PHOTO FLAGGED", cols.notes.x + 2, dupY);
+      }
+
       // Worker Signature Image
       if (signatureUrl) {
         const boxX = cols.signature.x + 2.5;
@@ -663,6 +677,7 @@ export function exportAuditReportCsv(
     "Equipment Status",
     "Notes",
     "Photo Proof URL",
+    "Duplicate Photo",
     "Signed",
   ];
 
@@ -689,6 +704,7 @@ export function exportAuditReportCsv(
       statusLabel,
       combinedNotes,
       log.photo_url ?? "",
+      log.is_duplicate_photo ? "Yes" : "No",
       signedLabel,
     ]
       .map((cell) => escapeCsvCell(String(cell)))

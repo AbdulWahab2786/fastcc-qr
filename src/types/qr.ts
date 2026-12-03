@@ -18,6 +18,10 @@ export type InspectionLogRow =
 export type InspectionLogInsert =
   Database["public"]["Tables"]["inspection_logs"]["Insert"];
 
+export type WorkspaceSettingsRow =
+  Database["public"]["Tables"]["workspace_settings"]["Row"];
+export type StaffPinRow = Database["public"]["Tables"]["staff_pins"]["Row"];
+
 export type UserPlanRow = Database["public"]["Tables"]["user_plans"]["Row"];
 export type UserPlanInsert =
   Database["public"]["Tables"]["user_plans"]["Insert"];

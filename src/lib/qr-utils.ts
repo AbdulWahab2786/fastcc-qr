@@ -367,6 +367,9 @@ export function getLocalInspectionLogs(qrCodeId?: string): InspectionLogRow[] {
             equipment_status: entry.equipment_status ?? "ok",
             notes: entry.notes ?? null,
             photo_url: entry.photo_url ?? null,
+            photo_hash: null,
+            is_duplicate_photo: false,
+            verified_staff_id: null,
             step_results: entry.step_results ?? [],
             created_at: entry.created_at,
           }))

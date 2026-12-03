@@ -17,10 +17,13 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  Delete,
   ExternalLink,
   FileText,
   Globe,
+  KeyRound,
   Loader2,
+  Lock,
   MessageCircle,
   ShieldCheck,
   Wrench,
@@ -98,11 +101,18 @@ interface CachedWorkerTranslation {
   items: string[];
 }
 
+export interface WorkerPinLockState {
+  required: boolean;
+  unlocked: boolean;
+  staffName: string | null;
+}
+
 interface WorkerScanClientProps {
   routeId: string;
   initialRecord: QrCodeRow | null;
   initialSteps: SopStepRow[];
   supabaseConfigured: boolean;
+  initialPinLock?: WorkerPinLockState;
 }
 
 interface ParsedConfig {
@@ -122,6 +132,7 @@ interface SubmittedConfirmation {
   savedLocally: boolean;
   photoName: string | null;
   photoUrl: string | null;
+  isDuplicatePhoto: boolean;
   signatureDataUrl: string | null;
   notes: string;
 }
@@ -365,6 +376,7 @@ export function WorkerScanClient({
   initialRecord,
   initialSteps,
   supabaseConfigured,
+  initialPinLock = { required: false, unlocked: true, staffName: null },
 }: WorkerScanClientProps) {
   const localRecord = useSyncExternalStore(
     subscribeNoop,
@@ -436,7 +448,18 @@ export function WorkerScanClient({
   const [fieldPhotoNames, setFieldPhotoNames] = useState<Record<string, string>>(
     {},
   );
-  const [workerName, setWorkerName] = useState("");
+  const [workerName, setWorkerName] = useState(
+    initialPinLock.staffName ?? "",
+  );
+  const [isPinUnlocked, setIsPinUnlocked] = useState(
+    !initialPinLock.required || initialPinLock.unlocked,
+  );
+  const [verifiedStaffName, setVerifiedStaffName] = useState<string | null>(
+    initialPinLock.staffName ?? null,
+  );
+  const [pinDigits, setPinDigits] = useState("");
+  const [isVerifyingPin, setIsVerifyingPin] = useState(false);
+  const [pinError, setPinError] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
   const [isNotesOpen, setIsNotesOpen] = useState(false);
   const [equipmentStatus, setEquipmentStatus] = useState<EquipmentStatus>("ok");
@@ -448,6 +471,7 @@ export function WorkerScanClient({
   );
   const [proofPhotoName, setProofPhotoName] = useState<string | null>(null);
   const [proofPhotoFile, setProofPhotoFile] = useState<File | null>(null);
+  const [rawPhotoHash, setRawPhotoHash] = useState<string | null>(null);
   const [proofPhotoPreview, setProofPhotoPreview] = useState<string | null>(
     null,
   );
@@ -626,6 +650,63 @@ export function WorkerScanClient({
     setCheckedItems((prev) => ({ ...prev, [idx]: !prev[idx] }));
   }
 
+  async function handleVerifyPin(candidatePin?: string) {
+    const pinToVerify = candidatePin ?? pinDigits;
+    if (!record.user_id || pinToVerify.length !== 4 || isVerifyingPin) return;
+
+    setPinError(null);
+    setIsVerifyingPin(true);
+    try {
+      const res = await fetch("/api/worker/verify-pin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ownerId: record.user_id,
+          pin: pinToVerify,
+        }),
+      });
+
+      const data = (await res.json()) as {
+        ok?: boolean;
+        staffName?: string;
+        error?: string;
+        locked?: boolean;
+      };
+
+      if (!res.ok || !data.ok) {
+        setPinDigits("");
+        setPinError(
+          res.status === 429 || data.locked
+            ? t.tooManyAttemptsError
+            : data.error || t.invalidPinError,
+        );
+        return;
+      }
+
+      const resolvedName = data.staffName?.trim() || "Verified Staff";
+      setVerifiedStaffName(resolvedName);
+      setWorkerName(resolvedName);
+      setIsPinUnlocked(true);
+      setPinDigits("");
+      setPinError(null);
+    } catch {
+      setPinDigits("");
+      setPinError(t.invalidPinError);
+    } finally {
+      setIsVerifyingPin(false);
+    }
+  }
+
+  function handlePinKeypadDigit(digit: string) {
+    if (isVerifyingPin) return;
+    setPinError(null);
+    const next = (pinDigits + digit).slice(0, 4);
+    setPinDigits(next);
+    if (next.length === 4) {
+      void handleVerifyPin(next);
+    }
+  }
+
   async function handleProofPhotoChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -634,11 +715,15 @@ export function WorkerScanClient({
     setIsStampingPhoto(true);
     setProofPhotoName(file.name);
 
-    const stampedFile = await stampInspectionPhoto(file);
+    const { stampedFile, rawHash } = await stampInspectionPhoto(file, {
+      assetTitle: record.title,
+      staffName: verifiedStaffName || workerName.trim() || undefined,
+    });
     if (stampGenerationRef.current !== generation) return;
 
     setProofPhotoName(stampedFile.name);
     setProofPhotoFile(stampedFile);
+    setRawPhotoHash(rawHash);
     setIsStampingPhoto(false);
 
     const reader = new FileReader();
@@ -732,9 +817,11 @@ export function WorkerScanClient({
 
     setIsSubmitting(true);
     let savedLocally = isLocalFallback || !supabaseConfigured;
-    const submittedAt = new Date().toISOString();
+    let submittedAt = new Date().toISOString();
     const trimmedNotes = notes.trim();
     let uploadedPhotoUrl: string | null = null;
+    let isDuplicatePhoto = false;
+    let finalInspectorName = trimmedName;
 
     if (!savedLocally) {
       try {
@@ -747,19 +834,65 @@ export function WorkerScanClient({
             )
           : null;
 
-        const { error } = await supabase.from("inspection_logs").insert({
-          qr_code_id: record.id,
-          inspector_name: trimmedName,
-          status,
-          equipment_status: equipmentStatus,
-          notes: trimmedNotes || null,
-          ...(uploadedPhotoUrl ? { photo_url: uploadedPhotoUrl } : {}),
-          step_results: stepResultsPayload,
+        const submitRes = await fetch("/api/worker/submit-inspection", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            qrCodeId: record.id,
+            inspectorName: trimmedName,
+            status,
+            equipmentStatus,
+            notes: trimmedNotes || null,
+            photoUrl: uploadedPhotoUrl,
+            photoHash: rawPhotoHash,
+            stepResults: stepResultsPayload,
+          }),
         });
-        if (error) {
+
+        if (submitRes.status === 401) {
+          const errBody = (await submitRes.json().catch(() => ({}))) as {
+            error?: string;
+            pinRequired?: boolean;
+          };
+          setIsSubmitting(false);
+          if (errBody.pinRequired) {
+            setIsPinUnlocked(false);
+          }
+          setSubmitError(
+            errBody.error || t.pinGateTitle,
+          );
+          return;
+        }
+
+        if (!submitRes.ok) {
+          if (initialPinLock.required) {
+            setIsSubmitting(false);
+            setSubmitError("Could not submit inspection. Please try again.");
+            return;
+          }
           savedLocally = true;
+        } else {
+          const okBody = (await submitRes.json()) as {
+            inspectorName?: string;
+            isDuplicatePhoto?: boolean;
+            submittedAt?: string;
+          };
+          if (okBody.inspectorName) {
+            finalInspectorName = okBody.inspectorName;
+          }
+          if (okBody.isDuplicatePhoto) {
+            isDuplicatePhoto = true;
+          }
+          if (okBody.submittedAt) {
+            submittedAt = okBody.submittedAt;
+          }
         }
       } catch {
+        if (initialPinLock.required) {
+          setIsSubmitting(false);
+          setSubmitError("Network error while submitting. Please try again.");
+          return;
+        }
         savedLocally = true;
       }
     }
@@ -767,7 +900,7 @@ export function WorkerScanClient({
     if (savedLocally) {
       saveLocalInspectionLog({
         qr_code_id: record.id,
-        inspector_name: trimmedName,
+        inspector_name: finalInspectorName,
         status,
         equipment_status: equipmentStatus,
         notes: trimmedNotes || null,
@@ -787,13 +920,14 @@ export function WorkerScanClient({
     setReportedInspectedAt(submittedAt);
     setIsSubmitting(false);
     setConfirmation({
-      inspectorName: trimmedName,
+      inspectorName: finalInspectorName,
       status,
       equipmentStatus,
       submittedAt,
       savedLocally,
       photoName: proofPhotoName,
       photoUrl: uploadedPhotoUrl,
+      isDuplicatePhoto,
       signatureDataUrl,
       notes: trimmedNotes,
     });
@@ -815,6 +949,7 @@ export function WorkerScanClient({
     setIsNotesOpen(false);
     setProofPhotoName(null);
     setProofPhotoFile(null);
+    setRawPhotoHash(null);
     setProofPhotoPreview(null);
     setSignatureDataUrl(null);
     setSignaturePadKey((prev) => prev + 1);
@@ -993,6 +1128,12 @@ export function WorkerScanClient({
                   <span className="truncate font-mono text-xs text-ink">
                     {confirmation.photoName}
                   </span>
+                </div>
+              ) : null}
+              {confirmation.isDuplicatePhoto ? (
+                <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-800">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                  <span>{t.duplicatePhotoWarning}</span>
                 </div>
               ) : null}
               {confirmation.signatureDataUrl ? (
@@ -1384,16 +1525,146 @@ export function WorkerScanClient({
             ) : null}
 
             {isSopChecklistMode || effectiveType === "paper_form" ? (
+              !isPinUnlocked ? (
+                <section
+                  aria-label={t.pinGateTitle}
+                  className="rounded-xl border border-border bg-surface p-5"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-utility-blue/10 text-utility-blue">
+                      <Lock className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h2 className="text-base font-bold text-ink">
+                        {t.pinGateTitle}
+                      </h2>
+                      <p className="text-xs text-ink-muted">
+                        {t.pinGateSubtitle}
+                      </p>
+                    </div>
+                  </div>
+
+                  <p className="mt-3 rounded-lg border border-border bg-canvas px-3 py-2 text-xs text-ink-muted">
+                    {t.pinGateReadOnlyNotice}
+                  </p>
+
+                  <div
+                    aria-label="Entered PIN"
+                    className="mt-4 flex items-center justify-center gap-3"
+                  >
+                    {[0, 1, 2, 3].map((idx) => {
+                      const filled = idx < pinDigits.length;
+                      return (
+                        <span
+                          key={idx}
+                          className={`flex h-12 w-12 items-center justify-center rounded-xl border-2 font-mono text-xl font-bold transition-colors ${
+                            filled
+                              ? "border-ink bg-ink text-white"
+                              : "border-border bg-canvas text-ink-muted"
+                          }`}
+                        >
+                          {filled ? "•" : ""}
+                        </span>
+                      );
+                    })}
+                  </div>
+
+                  {pinError ? (
+                    <div
+                      role="alert"
+                      className="mt-3 flex items-start gap-2 rounded-lg border border-alert-red/30 bg-alert-red/5 p-3 text-xs font-medium text-alert-red"
+                    >
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                      <span>{pinError}</span>
+                    </div>
+                  ) : null}
+
+                  <div className="mt-4 grid grid-cols-3 gap-2.5">
+                    {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map(
+                      (digit) => (
+                        <button
+                          key={digit}
+                          type="button"
+                          disabled={isVerifyingPin}
+                          onClick={() => handlePinKeypadDigit(digit)}
+                          className="flex min-h-12 items-center justify-center rounded-xl border border-border bg-canvas font-mono text-lg font-bold text-ink transition-colors hover:bg-canvas-muted active:bg-ink active:text-white disabled:opacity-50"
+                        >
+                          {digit}
+                        </button>
+                      ),
+                    )}
+                    <button
+                      type="button"
+                      disabled={isVerifyingPin || pinDigits.length === 0}
+                      onClick={() => {
+                        setPinDigits("");
+                        setPinError(null);
+                      }}
+                      className="flex min-h-12 items-center justify-center rounded-xl border border-border bg-canvas px-2 text-xs font-semibold text-ink-muted transition-colors hover:bg-canvas-muted disabled:opacity-40"
+                    >
+                      {t.clearPin}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isVerifyingPin}
+                      onClick={() => handlePinKeypadDigit("0")}
+                      className="flex min-h-12 items-center justify-center rounded-xl border border-border bg-canvas font-mono text-lg font-bold text-ink transition-colors hover:bg-canvas-muted active:bg-ink active:text-white disabled:opacity-50"
+                    >
+                      0
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isVerifyingPin || pinDigits.length === 0}
+                      onClick={() =>
+                        setPinDigits((prev) => prev.slice(0, -1))
+                      }
+                      aria-label="Backspace"
+                      className="flex min-h-12 items-center justify-center rounded-xl border border-border bg-canvas text-ink-muted transition-colors hover:bg-canvas-muted disabled:opacity-40"
+                    >
+                      <Delete className="h-5 w-5" />
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isVerifyingPin || pinDigits.length !== 4}
+                    onClick={() => void handleVerifyPin()}
+                    className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-action-green px-4 text-sm font-bold text-white transition-opacity hover:opacity-95 disabled:opacity-50"
+                  >
+                    {isVerifyingPin ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        {t.verifyingPin}
+                      </>
+                    ) : (
+                      <>
+                        <KeyRound className="h-4 w-4" />
+                        {t.unlockWithPin}
+                      </>
+                    )}
+                  </button>
+                </section>
+              ) : (
               <form
                 onSubmit={handleSubmitLog}
                 className="rounded-xl border border-border bg-surface p-5"
               >
-                <h2 className="text-sm font-semibold text-ink">
-                  {t.submitInspection}
-                </h2>
-                <p className="mt-0.5 text-xs text-ink-muted">
-                  {t.zeroLoginSignoff}
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold text-ink">
+                      {t.submitInspection}
+                    </h2>
+                    <p className="mt-0.5 text-xs text-ink-muted">
+                      {t.zeroLoginSignoff}
+                    </p>
+                  </div>
+                  {verifiedStaffName ? (
+                    <span className="inline-flex items-center gap-1 rounded-md border border-action-green/30 bg-action-green/10 px-2.5 py-1 text-xs font-semibold text-action-green">
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      {t.verifiedStaffBadge}: {verifiedStaffName}
+                    </span>
+                  ) : null}
+                </div>
 
                 <div className="mt-4 space-y-4">
                   <div>
@@ -1407,10 +1678,17 @@ export function WorkerScanClient({
                       id="worker-name"
                       type="text"
                       required
+                      readOnly={Boolean(verifiedStaffName)}
                       value={workerName}
-                      onChange={(e) => setWorkerName(e.target.value)}
+                      onChange={(e) => {
+                        if (!verifiedStaffName) setWorkerName(e.target.value);
+                      }}
                       placeholder={t.workerNamePlaceholder}
-                      className="mt-1.5 min-h-12 w-full rounded-lg border border-border bg-canvas px-3.5 text-sm text-ink placeholder:text-ink-muted focus:border-ink focus:outline-none"
+                      className={`mt-1.5 min-h-12 w-full rounded-lg border border-border px-3.5 text-sm text-ink placeholder:text-ink-muted focus:border-ink focus:outline-none ${
+                        verifiedStaffName
+                          ? "bg-canvas-muted font-semibold"
+                          : "bg-canvas"
+                      }`}
                     />
                   </div>
 
@@ -1604,6 +1882,7 @@ export function WorkerScanClient({
                   </button>
                 </div>
               </form>
+              )
             ) : null}
           </>
         )}
