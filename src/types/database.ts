@@ -26,6 +26,7 @@ export interface Database {
           show_watermark: boolean;
           scan_count: number;
           last_scanned_at: string | null;
+          last_scanned_by: string | null;
           current_status: EquipmentStatus;
           last_inspected_at: string | null;
           created_at: string;
@@ -43,6 +44,7 @@ export interface Database {
           show_watermark?: boolean;
           scan_count?: number;
           last_scanned_at?: string | null;
+          last_scanned_by?: string | null;
           current_status?: EquipmentStatus;
           last_inspected_at?: string | null;
           created_at?: string;
@@ -60,6 +62,7 @@ export interface Database {
           show_watermark?: boolean;
           scan_count?: number;
           last_scanned_at?: string | null;
+          last_scanned_by?: string | null;
           current_status?: EquipmentStatus;
           last_inspected_at?: string | null;
           created_at?: string;

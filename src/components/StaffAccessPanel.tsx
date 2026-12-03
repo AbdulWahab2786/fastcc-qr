@@ -32,33 +32,65 @@ export function StaffAccessPanel() {
   const [newPin, setNewPin] = useState(() => generateRandomPin());
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [migrationPending, setMigrationPending] = useState(false);
   const [revealedPinBanner, setRevealedPinBanner] = useState<{
     name: string;
     pin: string;
   } | null>(null);
 
+  async function fetchStaffSettings(): Promise<void> {
+    try {
+      const res = await fetch("/api/staff-pins", { cache: "no-store" });
+      const data = (await res.json().catch(() => ({}))) as {
+        requireStaffPin?: boolean;
+        pinVersion?: number;
+        staff?: StaffMemberItem[];
+        migrationPending?: boolean;
+        error?: string;
+      };
+      if (!res.ok) {
+        if (data.migrationPending) {
+          setMigrationPending(true);
+        }
+        return;
+      }
+      setMigrationPending(false);
+      setRequireStaffPin(Boolean(data.requireStaffPin));
+      setPinVersion(data.pinVersion ?? 1);
+      setStaff(data.staff ?? []);
+    } catch {
+      // Silent fail on network error
+    } finally {
+      setLoading(false);
+    }
+  }
+
   useEffect(() => {
     let active = true;
-    async function load() {
-      try {
-        const res = await fetch("/api/staff-pins", { cache: "no-store" });
-        if (!res.ok) return;
-        const data = (await res.json()) as {
+    fetch("/api/staff-pins", { cache: "no-store" })
+      .then(async (res) => {
+        const data = (await res.json().catch(() => ({}))) as {
           requireStaffPin?: boolean;
           pinVersion?: number;
           staff?: StaffMemberItem[];
+          migrationPending?: boolean;
         };
         if (!active) return;
+        if (!res.ok) {
+          if (data.migrationPending) setMigrationPending(true);
+          return;
+        }
+        setMigrationPending(false);
         setRequireStaffPin(Boolean(data.requireStaffPin));
         setPinVersion(data.pinVersion ?? 1);
         setStaff(data.staff ?? []);
-      } catch {
-        // Silent fail if table migration is not yet applied
-      } finally {
+      })
+      .catch(() => {
+        // Silent fail on network error
+      })
+      .finally(() => {
         if (active) setLoading(false);
-      }
-    }
-    void load();
+      });
     return () => {
       active = false;
     };
@@ -79,12 +111,15 @@ export function StaffAccessPanel() {
       });
       const data = (await res.json()) as {
         requireStaffPin?: boolean;
+        migrationPending?: boolean;
         error?: string;
       };
       if (!res.ok) {
+        if (data.migrationPending) setMigrationPending(true);
         setErrorMsg(data.error || "Could not update PIN lock setting.");
         return;
       }
+      setMigrationPending(false);
       setRequireStaffPin(Boolean(data.requireStaffPin));
     } catch {
       setErrorMsg("Network error while updating PIN lock.");
@@ -115,12 +150,15 @@ export function StaffAccessPanel() {
       });
       const data = (await res.json()) as {
         staff?: StaffMemberItem;
+        migrationPending?: boolean;
         error?: string;
       };
       if (!res.ok || !data.staff) {
+        if (data.migrationPending) setMigrationPending(true);
         setErrorMsg(data.error || "Could not add staff member.");
         return;
       }
+      setMigrationPending(false);
       setStaff((prev) => [...prev, data.staff!]);
       setRevealedPinBanner({ name: trimmedName, pin: trimmedPin });
       setNewName("");
@@ -304,7 +342,34 @@ export function StaffAccessPanel() {
         </div>
       </div>
 
-      {requireStaffPin && staff.length === 0 && !loading ? (
+      {migrationPending ? (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-900">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+            <span>
+              Database setup required: run{" "}
+              <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[11px]">
+                supabase/migrations/007_staff_pin_and_photo_hash.sql
+              </code>{" "}
+              in your Supabase SQL Editor to enable 4-digit Staff PINs.
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => {
+              setLoading(true);
+              void fetchStaffSettings();
+            }}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-amber-600/30 bg-white px-2.5 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-50 disabled:opacity-50"
+          >
+            <RefreshCw className="h-3 w-3" />
+            Retry Check
+          </button>
+        </div>
+      ) : null}
+
+      {requireStaffPin && staff.length === 0 && !loading && !migrationPending ? (
         <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           <span>

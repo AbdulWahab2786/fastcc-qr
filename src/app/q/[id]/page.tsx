@@ -118,6 +118,17 @@ async function loadWorkerQrData(rawId: string): Promise<{
           unlocked: Boolean(verifiedName),
           staffName: verifiedName,
         };
+
+        if (verifiedName && admin) {
+          try {
+            await admin
+              .from("qr_codes")
+              .update({ last_scanned_by: verifiedName })
+              .eq("id", qrRow.id);
+          } catch {
+            // Never block worker scan if last_scanned_by column is not yet present.
+          }
+        }
       }
     }
 

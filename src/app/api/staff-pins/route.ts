@@ -5,6 +5,30 @@ import { hashStaffPin } from "@/lib/worker-session";
 
 const PIN_PATTERN = /^\d{4}$/;
 
+function isMissingMigrationError(
+  err: { code?: string; message?: string } | null | undefined,
+): boolean {
+  if (!err) return false;
+  return (
+    err.code === "PGRST205" ||
+    err.code === "42P01" ||
+    (typeof err.message === "string" &&
+      (err.message.includes("schema cache") ||
+        err.message.includes("does not exist")))
+  );
+}
+
+function migrationPendingResponse() {
+  return NextResponse.json(
+    {
+      error:
+        "Staff PIN tables are not created in Supabase yet. Run supabase/migrations/007_staff_pin_and_photo_hash.sql in your Supabase SQL Editor.",
+      migrationPending: true,
+    },
+    { status: 503 },
+  );
+}
+
 async function getAuthenticatedUser() {
   if (!hasSupabaseEnv()) {
     return { supabase: null, user: null, error: "Supabase is not configured." };
@@ -26,7 +50,7 @@ export async function GET() {
     return NextResponse.json({ error }, { status: 401 });
   }
 
-  const [{ data: settings }, { data: staff, error: staffError }] =
+  const [{ data: settings, error: settingsError }, { data: staff, error: staffError }] =
     await Promise.all([
       supabase
         .from("workspace_settings")
@@ -39,6 +63,13 @@ export async function GET() {
         .eq("owner_id", user.id)
         .order("created_at", { ascending: true }),
     ]);
+
+  if (
+    isMissingMigrationError(settingsError) ||
+    isMissingMigrationError(staffError)
+  ) {
+    return migrationPendingResponse();
+  }
 
   if (staffError) {
     return NextResponse.json(
@@ -87,6 +118,9 @@ export async function POST(request: Request) {
       .single();
 
     if (upsertError) {
+      if (isMissingMigrationError(upsertError)) {
+        return migrationPendingResponse();
+      }
       return NextResponse.json(
         { error: upsertError.message },
         { status: 500 },
@@ -121,6 +155,9 @@ export async function POST(request: Request) {
       .single();
 
     if (upsertError) {
+      if (isMissingMigrationError(upsertError)) {
+        return migrationPendingResponse();
+      }
       return NextResponse.json(
         { error: upsertError.message },
         { status: 500 },
@@ -164,6 +201,9 @@ export async function POST(request: Request) {
     .single();
 
   if (insertError) {
+    if (isMissingMigrationError(insertError)) {
+      return migrationPendingResponse();
+    }
     return NextResponse.json(
       {
         error: insertError.message.includes("idx_staff_pins_owner_name")
@@ -227,6 +267,9 @@ export async function PATCH(request: Request) {
     .single();
 
   if (updateError) {
+    if (isMissingMigrationError(updateError)) {
+      return migrationPendingResponse();
+    }
     return NextResponse.json({ error: updateError.message }, { status: 500 });
   }
 
@@ -252,6 +295,9 @@ export async function DELETE(request: Request) {
     .eq("owner_id", user.id);
 
   if (deleteError) {
+    if (isMissingMigrationError(deleteError)) {
+      return migrationPendingResponse();
+    }
     return NextResponse.json({ error: deleteError.message }, { status: 500 });
   }
 

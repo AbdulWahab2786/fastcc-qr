@@ -17,6 +17,7 @@ const PIN_PATTERN = /^\d{4}$/;
 interface VerifyPinBody {
   ownerId?: unknown;
   pin?: unknown;
+  qrCodeId?: unknown;
 }
 
 function getClientIp(hdrs: Headers): string {
@@ -64,6 +65,8 @@ export async function POST(request: Request) {
   const ownerId =
     typeof body.ownerId === "string" ? body.ownerId.trim() : "";
   const pin = typeof body.pin === "string" ? body.pin.trim() : "";
+  const qrCodeId =
+    typeof body.qrCodeId === "string" ? body.qrCodeId.trim() : "";
 
   if (!ownerId || !PIN_PATTERN.test(pin)) {
     return NextResponse.json(
@@ -168,6 +171,18 @@ export async function POST(request: Request) {
     .from("pin_verification_attempts")
     .delete()
     .eq("attempt_key", attemptKey);
+
+  if (qrCodeId) {
+    try {
+      await admin
+        .from("qr_codes")
+        .update({ last_scanned_by: matchedStaff.staff_name })
+        .eq("id", qrCodeId)
+        .eq("user_id", ownerId);
+    } catch {
+      // Ignore if last_scanned_by column is not yet present.
+    }
+  }
 
   const pinVersion = settingsRow?.pin_version ?? 1;
   const cookieStore = await cookies();

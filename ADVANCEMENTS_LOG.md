@@ -37,8 +37,8 @@ Permanent engineering record of production milestones, feature advancements, dat
 ## Phase A: Anti-Manipulation & Trust Advancements
 
 ### [TASK-01] — Zero-Friction 4-Digit Staff PIN & 30-Day Device Session
-- **Date**: 2026-12-02
-- **Commit Hash**: `pending`
+- **Date**: 2026-12-03
+- **Commit Hash**: `e3b85c0` (hardened in follow-up fix)
 - **Files Modified / Created**:
   - `supabase/migrations/007_staff_pin_and_photo_hash.sql`
   - `src/types/database.ts`, `src/types/qr.ts`

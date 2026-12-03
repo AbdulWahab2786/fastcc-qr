@@ -663,6 +663,7 @@ export function WorkerScanClient({
         body: JSON.stringify({
           ownerId: record.user_id,
           pin: pinToVerify,
+          qrCodeId: record.id,
         }),
       });
 

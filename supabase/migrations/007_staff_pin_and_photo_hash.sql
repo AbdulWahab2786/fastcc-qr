@@ -95,7 +95,10 @@ create table if not exists public.pin_verification_attempts (
 
 alter table public.pin_verification_attempts enable row level security;
 
--- 4. Duplicate photo hash & verified staff tracking on inspection_logs
+-- 4. Duplicate photo hash & verified staff tracking on inspection_logs + last_scanned_by on qr_codes
+alter table public.qr_codes
+  add column if not exists last_scanned_by text;
+
 alter table public.inspection_logs
   add column if not exists photo_hash text,
   add column if not exists is_duplicate_photo boolean not null default false,

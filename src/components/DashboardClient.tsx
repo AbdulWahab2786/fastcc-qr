@@ -193,6 +193,7 @@ export function DashboardClient({
   >("all");
   const [nowMs] = useState<number>(() => Date.now());
   const [folderFilter, setFolderFilter] = useState<string>("all");
+  const [logQrFilter, setLogQrFilter] = useState<string>("all");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
 
   if (initialQrCodes !== prevInitialQrCodes) {
@@ -269,6 +270,29 @@ export function DashboardClient({
     () => qrCodes.reduce((sum, qr) => sum + (qr.scan_count ?? 0), 0),
     [qrCodes],
   );
+
+  const logSummaryByQrId = useMemo(() => {
+    const map = new Map<string, { count: number; latest: InspectionLogRow }>();
+    for (const log of logs) {
+      const existing = map.get(log.qr_code_id);
+      if (!existing) {
+        map.set(log.qr_code_id, { count: 1, latest: log });
+      } else {
+        existing.count += 1;
+        if (
+          Date.parse(log.created_at) > Date.parse(existing.latest.created_at)
+        ) {
+          existing.latest = log;
+        }
+      }
+    }
+    return map;
+  }, [logs]);
+
+  const visibleInspectionLogs = useMemo(() => {
+    if (logQrFilter === "all") return logs;
+    return logs.filter((log) => log.qr_code_id === logQrFilter);
+  }, [logs, logQrFilter]);
 
   const folderOptions = useMemo(() => {
     const counts = new Map<string, number>();
@@ -1244,8 +1268,55 @@ export function DashboardClient({
                         <td className="px-4 py-3.5 whitespace-nowrap font-mono text-xs text-ink">
                           {qr.short_code}
                         </td>
-                        <td className="px-4 py-3.5 whitespace-nowrap font-mono text-xs font-semibold text-ink">
-                          {qr.scan_count ?? 0}
+                        <td className="px-4 py-3.5 whitespace-nowrap">
+                          {(() => {
+                            const summary = logSummaryByQrId.get(qr.id);
+                            const logCount = summary?.count ?? 0;
+                            const lastBy =
+                              summary?.latest.inspector_name ??
+                              qr.last_scanned_by ??
+                              null;
+                            const scanCount = qr.scan_count ?? 0;
+                            return (
+                              <div className="flex flex-col gap-0.5">
+                                <span className="font-mono text-xs font-semibold text-ink">
+                                  {scanCount}{" "}
+                                  {scanCount === 1 ? "scan" : "scans"}
+                                </span>
+                                {lastBy ? (
+                                  <span className="text-[11px] font-medium text-ink">
+                                    By {lastBy}
+                                  </span>
+                                ) : null}
+                                {qr.last_scanned_at ? (
+                                  <span className="font-mono text-[10px] text-ink-muted">
+                                    {formatDateTime(qr.last_scanned_at)}
+                                  </span>
+                                ) : null}
+                                {logCount > 0 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setLogQrFilter(qr.id);
+                                      document
+                                        .getElementById(
+                                          "inspection-logs-heading",
+                                        )
+                                        ?.scrollIntoView({ behavior: "smooth" });
+                                    }}
+                                    className="mt-0.5 w-fit rounded border border-utility-blue/30 bg-utility-blue/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-utility-blue hover:bg-utility-blue/15"
+                                  >
+                                    {logCount}{" "}
+                                    {logCount === 1 ? "log" : "logs"} →
+                                  </button>
+                                ) : scanCount > 0 ? (
+                                  <span className="text-[10px] text-ink-muted">
+                                    0 logs submitted
+                                  </span>
+                                ) : null}
+                              </div>
+                            );
+                          })()}
                         </td>
                         <td className="px-4 py-3.5 whitespace-nowrap text-xs text-ink-muted">
                           {formatDate(qr.created_at)}
@@ -1421,6 +1492,23 @@ export function DashboardClient({
               Live frontline worker submissions &amp; audit history across your
               Machine QRs.
             </p>
+            {logQrFilter !== "all" ? (
+              <div className="mt-1.5 inline-flex items-center gap-2 rounded-md border border-utility-blue/30 bg-utility-blue/10 px-2.5 py-1 text-xs text-utility-blue">
+                <span>
+                  Filtered to:{" "}
+                  <strong>
+                    {qrLookup.get(logQrFilter)?.title ?? "Selected QR"}
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setLogQrFilter("all")}
+                  className="font-semibold underline hover:no-underline"
+                >
+                  Show all
+                </button>
+              </div>
+            ) : null}
           </div>
 
           <button
@@ -1465,11 +1553,13 @@ export function DashboardClient({
           </div>
         ) : null}
 
-        {logs.length === 0 ? (
+        {visibleInspectionLogs.length === 0 ? (
           <div className="rounded-xl border border-border bg-surface p-8 text-center">
             <ClipboardCheck className="mx-auto h-8 w-8 text-ink-muted" />
             <p className="mt-3 text-sm font-medium text-ink">
-              No inspection logs submitted yet
+              {logQrFilter !== "all"
+                ? "No inspection logs submitted for this QR yet"
+                : "No inspection logs submitted yet"}
             </p>
             <p className="mt-1 text-xs text-ink-muted">
               When workers scan a QR code and submit a check on{" "}
@@ -1490,7 +1580,7 @@ export function DashboardClient({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {logs.map((log) => {
+                  {visibleInspectionLogs.map((log) => {
                     const qr = qrLookup.get(log.qr_code_id);
                     const signatureUrl = extractSignatureDataUrl(
                       log.step_results,

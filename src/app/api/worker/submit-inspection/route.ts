@@ -30,6 +30,19 @@ function isEquipmentStatus(val: unknown): val is EquipmentStatus {
   return val === "ok" || val === "maintenance" || val === "faulty";
 }
 
+function isMissingColumnError(
+  err: { code?: string; message?: string } | null | undefined,
+): boolean {
+  if (!err) return false;
+  return (
+    err.code === "42703" ||
+    err.code === "PGRST204" ||
+    (typeof err.message === "string" &&
+      (err.message.includes("does not exist") ||
+        err.message.includes("schema cache")))
+  );
+}
+
 export async function POST(request: Request) {
   if (!hasSupabaseEnv()) {
     return NextResponse.json(
@@ -198,30 +211,51 @@ export async function POST(request: Request) {
       dupQuery = dupQuery.eq("qr_code_id", qrRow.id);
     }
 
-    const { data: dupRows } = await dupQuery;
-    isDuplicatePhoto = Array.isArray(dupRows) && dupRows.length > 0;
+    const { data: dupRows, error: dupError } = await dupQuery;
+    isDuplicatePhoto =
+      !dupError && Array.isArray(dupRows) && dupRows.length > 0;
   }
 
   const submittedAt = new Date().toISOString();
-
-  const { error: insertError } = await db.from("inspection_logs").insert({
+  const basePayload = {
     qr_code_id: qrRow.id,
     inspector_name: finalInspectorName,
     status,
     equipment_status: equipmentStatus,
     notes,
     ...(photoUrl ? { photo_url: photoUrl } : {}),
+    step_results: stepResults,
+  };
+
+  let { error: insertError } = await db.from("inspection_logs").insert({
+    ...basePayload,
     ...(photoHash ? { photo_hash: photoHash } : {}),
     is_duplicate_photo: isDuplicatePhoto,
     ...(verifiedStaffId ? { verified_staff_id: verifiedStaffId } : {}),
-    step_results: stepResults,
   });
+
+  if (isMissingColumnError(insertError)) {
+    // Allow unlocked worker submissions to succeed even before migration 007 is applied.
+    const retry = await db.from("inspection_logs").insert(basePayload);
+    insertError = retry.error;
+  }
 
   if (insertError) {
     return NextResponse.json(
       { error: insertError.message || "Could not save inspection log." },
       { status: 500 },
     );
+  }
+
+  if (admin && finalInspectorName) {
+    try {
+      await admin
+        .from("qr_codes")
+        .update({ last_scanned_by: finalInspectorName })
+        .eq("id", qrRow.id);
+    } catch {
+      // Ignore if migration 007 (last_scanned_by) is not yet applied.
+    }
   }
 
   return NextResponse.json({
