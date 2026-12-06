@@ -130,10 +130,10 @@ export default function AboutPage() {
                 </dt>
                 <dd className="mt-0.5">
                   <a
-                    href="mailto:mawahab2786@gmail.com"
+                    href="mailto:wahab@qrfast.cc"
                     className="font-medium text-utility-blue hover:underline"
                   >
-                    mawahab2786@gmail.com
+                    wahab@qrfast.cc
                   </a>
                 </dd>
               </div>

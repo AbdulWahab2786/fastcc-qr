@@ -156,10 +156,10 @@ export default function TermsPage() {
             <p>
               For legal notices or questions regarding these Terms, contact{" "}
               <a
-                href="mailto:mawahab2786@gmail.com"
+                href="mailto:wahab@qrfast.cc"
                 className="font-medium text-utility-blue hover:underline"
               >
-                mawahab2786@gmail.com
+                wahab@qrfast.cc
               </a>
               .
             </p>

@@ -116,6 +116,14 @@ export function Footer() {
                   Refund Policy
                 </Link>
               </li>
+              <li>
+                <a
+                  href="mailto:wahab@qrfast.cc"
+                  className="hover:text-ink hover:underline"
+                >
+                  wahab@qrfast.cc
+                </a>
+              </li>
             </ul>
           </div>
         </div>

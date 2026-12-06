@@ -1,13 +1,13 @@
 import Link from "next/link";
 import {
-  Activity,
   ArrowRight,
+  Bot,
   Camera,
   FileCheck2,
-  FileSpreadsheet,
-  Languages,
-  Printer,
+  KeyRound,
+  Sparkles,
   ShieldCheck,
+  Webhook,
 } from "lucide-react";
 import { FounderStorySection } from "@/components/FounderStorySection";
 import { SavingsComparison } from "@/components/SavingsComparison";
@@ -22,48 +22,66 @@ interface FeatureItem {
 
 const KILLER_FEATURES: FeatureItem[] = [
   {
-    title: "Anti-Fake Live Photo Proof",
-    badge: "CAMERA + GPS",
+    title: "AI Video & Paper-to-SOP",
+    badge: "VIDEO & PAPER AI",
     description:
-      "Blocks gallery uploads and stamps date, time, and GPS onto every live inspection photo.",
+      "Convert factory videos or paper sheets into 5-language mobile checklists.",
+    icon: Sparkles,
+  },
+  {
+    title: "GPS-Stamped & Duplicate-Proof Photos",
+    badge: "ANTI-FAKE PROOF",
+    description:
+      "Live geotagged camera capture with automatic duplicate-photo flagging.",
     icon: Camera,
   },
   {
-    title: "1-Click FSSAI / ISO Audit Reports",
-    badge: "PDF & CSV",
+    title: "Zero-App Scan & 4-Digit Staff PIN",
+    badge: "NO WORKER LOGIN",
     description:
-      "Export chronological inspection PDFs and CSV logs with photo evidence and worker signatures.",
+      "Operators scan on any phone with zero app install or login.",
+    icon: KeyRound,
+  },
+  {
+    title: "Native MCP Server & Scoped API Keys",
+    badge: "CLAUDE & CURSOR",
+    description:
+      "Connect Claude, Cursor, or custom AI agents directly to live machine health and inspection logs.",
+    icon: Bot,
+  },
+  {
+    title: "Real-Time Webhooks",
+    badge: "INSTANT ALERTS",
+    description:
+      "Instant WhatsApp, Slack, n8n, or ERP alerts on inspection.failed and duplicate_photo.flagged.",
+    icon: Webhook,
+  },
+  {
+    title: "1-Click Audit PDF & A4 Bulk Print",
+    badge: "AUDIT & STICKERS",
+    description:
+      "Export compliance-ready reports and print floor sticker sheets in seconds.",
     icon: FileCheck2,
   },
-  {
-    title: "5-Language Shop-Floor View",
-    badge: "1-TAP SWITCH",
-    description:
-      "Author SOPs once in English; workers switch to हिन्दी, తెలుగు, मराठी, or தமிழ் in one tap.",
-    icon: Languages,
-  },
-  {
-    title: "Live Status & Overdue Alerts",
-    badge: "WHATSAPP ALERTS",
-    description:
-      "Real-time OK, Maintenance, and Faulty badges with schedules and 1-tap WhatsApp alerts.",
-    icon: Activity,
-  },
-  {
-    title: "A4 Bulk Sticker Print Sheet",
-    badge: "8 / 12 / 16 PER PAGE",
-    description:
-      "Download print-ready A4 PDF sticker sheets with cut-lines, grouped by site or folder.",
-    icon: Printer,
-  },
-  {
-    title: "CSV Bulk Upload & Site Folders",
-    badge: "50–100+ ASSETS",
-    description:
-      "Import 50–100 equipment checklists from Excel or CSV and organize by floor or branch.",
-    icon: FileSpreadsheet,
-  },
 ];
+
+const MCP_CONFIG_SNIPPET = `{
+  "mcpServers": {
+    "fastcc-qr": {
+      "url": "https://qrfast.cc/api/mcp",
+      "headers": {
+        "Authorization": "Bearer fcc_live_..."
+      }
+    }
+  }
+}`;
+
+const WEBHOOK_PAYLOAD_SNIPPET = `{
+  "event": "duplicate_photo.flagged",
+  "qr_short_code": "dg-set-04",
+  "status": "faulty",
+  "tools": ["get_workspace_health", "get_duplicate_photo_alerts"]
+}`;
 
 const HOW_IT_WORKS_STEPS = [
   {
@@ -141,6 +159,64 @@ export function LandingShowcase() {
               </article>
             );
           })}
+        </div>
+
+        {/* AI & Agent-Ready MCP + Webhooks Spotlight */}
+        <div className="mt-8 grid grid-cols-1 gap-6 rounded-xl border border-border bg-surface p-6 sm:p-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-center">
+          <div>
+            <span className="inline-flex items-center gap-1.5 rounded border border-utility-blue/30 bg-utility-blue/10 px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wide text-utility-blue">
+              <Bot className="h-3.5 w-3.5" />
+              AI &amp; Agent-Ready Operations
+            </span>
+            <h3 className="mt-3 text-xl font-semibold tracking-tight text-ink sm:text-2xl">
+              Query Shop-Floor Health from Claude, Cursor, or Your ERP
+            </h3>
+            <p className="mt-2.5 text-sm leading-relaxed text-ink-muted">
+              Pair scoped REST API keys and our native MCP server with signed
+              HMAC webhooks. Route{" "}
+              <code className="rounded bg-canvas-muted px-1.5 py-0.5 font-mono text-xs text-ink">
+                inspection.failed
+              </code>{" "}
+              and{" "}
+              <code className="rounded bg-canvas-muted px-1.5 py-0.5 font-mono text-xs text-ink">
+                duplicate_photo.flagged
+              </code>{" "}
+              events straight to WhatsApp, Slack, n8n, or internal maintenance
+              queues.
+            </p>
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <Link
+                href="/dashboard"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-4 py-2 text-xs font-semibold text-surface transition-opacity hover:opacity-90"
+              >
+                Create Scoped API Key
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+              <Link
+                href="/pricing"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-canvas px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-canvas-muted"
+              >
+                View MCP &amp; Webhook Tiers
+              </Link>
+            </div>
+          </div>
+
+          <div className="space-y-3 rounded-xl border border-border bg-canvas p-4">
+            <div className="flex items-center justify-between border-b border-border pb-2">
+              <span className="font-mono text-[11px] font-semibold text-ink">
+                mcp.json • Claude / Cursor
+              </span>
+              <span className="rounded bg-action-green/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-action-green">
+                MCP + WEBHOOKS
+              </span>
+            </div>
+            <pre className="overflow-x-auto rounded-lg border border-border bg-surface p-3 font-mono text-[11px] leading-relaxed text-ink">
+              <code>{MCP_CONFIG_SNIPPET}</code>
+            </pre>
+            <pre className="overflow-x-auto rounded-lg border border-border bg-surface p-3 font-mono text-[11px] leading-relaxed text-ink-muted">
+              <code>{WEBHOOK_PAYLOAD_SNIPPET}</code>
+            </pre>
+          </div>
         </div>
       </section>
 

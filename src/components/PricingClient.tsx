@@ -114,8 +114,8 @@ const TIERS: {
     tagline: "Zero-friction start for small workshops, kitchens, and pilot trials.",
     features: [
       `Up to ${FREE_QR_CAP} permanent QR codes (${FREE_AI_CAP} AI SOP trial)`,
-      "Live GPS photo watermark (date, time & coords)",
-      "Worker digital signatures & 5-language view (EN, HI, TE, MR, TA)",
+      "Live GPS photo watermark & automatic duplicate-photo flagging",
+      "4-digit Staff PIN lock, digital signatures & 5-language view (EN, HI, TE, MR, TA)",
       "1-click industry templates & WhatsApp Faulty alerts",
       "Single-QR Studio print & Audit PDF preview (latest 5 logs, with watermark)",
     ],
@@ -130,9 +130,9 @@ const TIERS: {
     features: [
       `Unlimited QR codes & scans (${PRO_AI_CAP} AI SOPs / month)`,
       "Unbranded A4 bulk sticker sheets, Full Audit PDFs & CSV export",
-      "Custom company logo & qrfast.cc footer removal",
-      "Location / Site folders for organizing floors & rooms",
-      "Inspection schedules (Daily / Weekly / Monthly) & overdue tracking",
+      "Native MCP Server, 5 scoped API keys & 5 real-time webhooks (60 req/min)",
+      "4-digit Staff PIN lock, duplicate-photo alerts & site folders",
+      "Custom company logo, qrfast.cc footer removal & overdue schedules",
     ],
   },
   {
@@ -144,9 +144,9 @@ const TIERS: {
     features: [
       "Unlimited QR codes, scans & AI SOPs",
       "CSV Bulk QR Generator (import 50–100+ machines at once)",
-      "Multi-site / Branch folder management & bulk A4 print",
-      "Unbranded Audit PDFs, CSV logs & custom logo",
-      "Priority support for plant & warehouse onboarding",
+      "Native MCP Server, 20 scoped API keys & 20 real-time webhooks (240 req/min)",
+      "Multi-site / Branch folders, Staff PIN lock & duplicate-photo alerts",
+      "Unbranded Audit PDFs, CSV logs, custom logo & priority onboarding",
     ],
   },
 ];
@@ -232,10 +232,28 @@ const COMPARISON_MATRIX: {
     business: "Unlimited + Multi-Branch",
   },
   {
-    feature: "Agent Ops: REST API, HMAC Webhooks & MCP Server",
+    feature: "4-Digit Staff PIN Lock (No Worker Login)",
+    free: true,
+    pro: true,
+    business: true,
+  },
+  {
+    feature: "Automatic Duplicate-Photo Detection",
+    free: "Flagged in logs",
+    pro: "Flagged + Webhook/MCP alerts",
+    business: "Flagged + Webhook/MCP alerts",
+  },
+  {
+    feature: "Native MCP Server (Claude & Cursor)",
     free: false,
-    pro: "Included (60 req/min)",
-    business: "Included (240 req/min)",
+    pro: `Included (${PLAN_SPECS.pro.apiRateLimitPerMin} req/min)`,
+    business: `Included (${PLAN_SPECS.business.apiRateLimitPerMin} req/min)`,
+  },
+  {
+    feature: "Scoped API Keys & Real-Time Webhooks",
+    free: false,
+    pro: `${PLAN_SPECS.pro.maxApiKeys} keys • ${PLAN_SPECS.pro.maxWebhookEndpoints} webhooks`,
+    business: `${PLAN_SPECS.business.maxApiKeys} keys • ${PLAN_SPECS.business.maxWebhookEndpoints} webhooks`,
   },
   {
     feature: "Support",

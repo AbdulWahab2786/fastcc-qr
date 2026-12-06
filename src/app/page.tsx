@@ -14,6 +14,15 @@ export const metadata: Metadata = {
   },
 };
 
+const organizationJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  name: "FastCC Corp.",
+  url: "https://qrfast.cc",
+  logo: "https://qrfast.cc/icon-512.png",
+  email: "wahab@qrfast.cc",
+};
+
 const softwareApplicationJsonLd = {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
@@ -21,6 +30,8 @@ const softwareApplicationJsonLd = {
   applicationCategory: "BusinessApplication",
   operatingSystem: "Web",
   url: "https://qrfast.cc",
+  logo: "https://qrfast.cc/icon-512.png",
+  email: "wahab@qrfast.cc",
   description:
     "Industrial QR SOP, audit & equipment inspection platform with GPS-watermarked photo proof, 5-language worker checklists, A4 sticker sheets, and 1-click FSSAI/ISO audit PDFs.",
   offers: {
@@ -42,6 +53,12 @@ async function HomeContent({ searchParams }: HomePageProps) {
 export default function HomePage({ searchParams }: HomePageProps) {
   return (
     <main>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(organizationJsonLd),
+        }}
+      />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
