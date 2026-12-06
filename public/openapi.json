@@ -1,0 +1,675 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "FastCC QR REST API v1",
+    "version": "1.0.0",
+    "summary": "Industrial QR SOP, equipment asset management, frontline inspection logs, and workspace compliance health API.",
+    "description": "Programmatic API for FastCC QR (https://qrfast.cc). Requires an active Pro (₹999/mo, 60 req/min) or Business (₹2,999/mo, 240 req/min) workspace and a scoped Bearer API key (qrfast_live_...).",
+    "contact": {
+      "name": "FastCC Corp.",
+      "url": "https://qrfast.cc/contact",
+      "email": "wahab@qrfast.cc"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://qrfast.cc",
+      "description": "Production FastCC QR API"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Health",
+      "description": "Workspace compliance metrics and open fault summary"
+    },
+    {
+      "name": "Assets",
+      "description": "Operational QR code assets and SOP checklists"
+    },
+    {
+      "name": "Inspections",
+      "description": "Frontline worker inspection logs and duplicate-photo alerts"
+    }
+  ],
+  "paths": {
+    "/api/v1/health": {
+      "get": {
+        "operationId": "getWorkspaceHealth",
+        "summary": "Get workspace compliance health summary",
+        "description": "Returns workspace pass rate, open faults, overdue schedules, duplicate photo alerts, and webhook DLQ counts. Requires 'read' scope.",
+        "tags": ["Health"],
+        "parameters": [
+          {
+            "name": "window_days",
+            "in": "query",
+            "required": false,
+            "description": "Rolling lookback window in days (clamped to 1..365, default 30).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 365,
+              "default": 30
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workspace compliance summary",
+            "headers": {
+              "X-RateLimit-Limit": { "$ref": "#/components/headers/RateLimitLimit" },
+              "X-RateLimit-Remaining": { "$ref": "#/components/headers/RateLimitRemaining" },
+              "X-RateLimit-Reset": { "$ref": "#/components/headers/RateLimitReset" }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                },
+                "example": {
+                  "workspace_id": "2c8d1f44-90ab-4e21-8112-4c9a12b34e56",
+                  "plan": "pro",
+                  "summary": {
+                    "window_days": 30,
+                    "total_assets": 42,
+                    "assets_by_status": { "ok": 38, "maintenance": 2, "faulty": 2 },
+                    "overdue_assets": 3,
+                    "open_faults": 2,
+                    "total_inspections": 310,
+                    "pass_rate_percent": 96.8,
+                    "faulty_inspections": 6,
+                    "maintenance_inspections": 4,
+                    "flagged_duplicates": 1,
+                    "active_webhooks": 2,
+                    "dlq_count": 0,
+                    "last_inspection_at": "2026-12-06T04:15:00.000Z"
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/UnauthorizedError" },
+          "403": { "$ref": "#/components/responses/ForbiddenError" },
+          "429": { "$ref": "#/components/responses/RateLimitError" }
+        }
+      }
+    },
+    "/api/v1/assets": {
+      "get": {
+        "operationId": "listAssets",
+        "summary": "List operational QR assets",
+        "description": "Lists QR code assets in the workspace with optional filtering by folder, equipment status, type, or search query. Requires 'read' scope.",
+        "tags": ["Assets"],
+        "parameters": [
+          {
+            "name": "folder",
+            "in": "query",
+            "required": false,
+            "description": "Case-insensitive location or site folder name.",
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Filter by current equipment status.",
+            "schema": {
+              "type": "string",
+              "enum": ["ok", "maintenance", "faulty"]
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "description": "Filter by asset type (e.g. standard, sop, video_sop).",
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Search by asset title or short_code.",
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 0, "maximum": 10000, "default": 0 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated list of QR assets",
+            "headers": {
+              "X-RateLimit-Limit": { "$ref": "#/components/headers/RateLimitLimit" },
+              "X-RateLimit-Remaining": { "$ref": "#/components/headers/RateLimitRemaining" },
+              "X-RateLimit-Reset": { "$ref": "#/components/headers/RateLimitReset" }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AssetListResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequestError" },
+          "401": { "$ref": "#/components/responses/UnauthorizedError" },
+          "403": { "$ref": "#/components/responses/ForbiddenError" },
+          "429": { "$ref": "#/components/responses/RateLimitError" }
+        }
+      },
+      "post": {
+        "operationId": "createAssets",
+        "summary": "Create one or more QR assets",
+        "description": "Creates 1 to 50 operational QR code assets with optional SOP steps, checklists, and inspection schedules. Accepts a single object, an array, or { assets: [...] }. Requires 'write' scope.",
+        "tags": ["Assets"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  { "$ref": "#/components/schemas/CreateAssetInput" },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "items": { "$ref": "#/components/schemas/CreateAssetInput" }
+                  },
+                  {
+                    "type": "object",
+                    "required": ["assets"],
+                    "properties": {
+                      "assets": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 50,
+                        "items": { "$ref": "#/components/schemas/CreateAssetInput" }
+                      }
+                    }
+                  }
+                ]
+              },
+              "example": {
+                "title": "Cold Room Freezer #02",
+                "description": "Daily cold-chain temperature verification",
+                "folder": "Kitchen",
+                "inspection_schedule": "daily",
+                "steps": [
+                  {
+                    "title": "Verify compressor temperature <= -18C",
+                    "instruction": "Read digital thermostat and log value.",
+                    "is_critical": true
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Assets created",
+            "headers": {
+              "X-RateLimit-Limit": { "$ref": "#/components/headers/RateLimitLimit" },
+              "X-RateLimit-Remaining": { "$ref": "#/components/headers/RateLimitRemaining" },
+              "X-RateLimit-Reset": { "$ref": "#/components/headers/RateLimitReset" }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CreateAssetsResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequestError" },
+          "401": { "$ref": "#/components/responses/UnauthorizedError" },
+          "403": { "$ref": "#/components/responses/ForbiddenError" },
+          "429": { "$ref": "#/components/responses/RateLimitError" }
+        }
+      }
+    },
+    "/api/v1/inspections": {
+      "get": {
+        "operationId": "listInspections",
+        "summary": "Query frontline worker inspection logs",
+        "description": "Queries worker inspection logs with optional filtering by asset, equipment/inspection status, duplicate photo flag, and timestamp. Requires 'read' scope.",
+        "tags": ["Inspections"],
+        "parameters": [
+          {
+            "name": "qr_id",
+            "in": "query",
+            "required": false,
+            "description": "Optional QR asset UUID or short_code.",
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Equipment status (ok, maintenance, faulty) or inspection status (pass, fail, issue).",
+            "schema": {
+              "type": "string",
+              "enum": ["ok", "maintenance", "faulty", "pass", "fail", "issue"]
+            }
+          },
+          {
+            "name": "is_duplicate_photo",
+            "in": "query",
+            "required": false,
+            "description": "Filter by server-detected duplicate SHA-256 photo hash.",
+            "schema": { "type": "boolean" }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "description": "ISO-8601 timestamp lower bound.",
+            "schema": { "type": "string", "format": "date-time" }
+          },
+          {
+            "name": "include_signature",
+            "in": "query",
+            "required": false,
+            "description": "Set to true to include _signature_data_url in step_results.",
+            "schema": { "type": "boolean", "default": false }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 0, "maximum": 10000, "default": 0 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated inspection logs",
+            "headers": {
+              "X-RateLimit-Limit": { "$ref": "#/components/headers/RateLimitLimit" },
+              "X-RateLimit-Remaining": { "$ref": "#/components/headers/RateLimitRemaining" },
+              "X-RateLimit-Reset": { "$ref": "#/components/headers/RateLimitReset" }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/InspectionListResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequestError" },
+          "401": { "$ref": "#/components/responses/UnauthorizedError" },
+          "403": { "$ref": "#/components/responses/ForbiddenError" },
+          "404": { "$ref": "#/components/responses/NotFoundError" },
+          "429": { "$ref": "#/components/responses/RateLimitError" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "qrfast_live_API_KEY",
+        "description": "Workspace Bearer API key minted from Dashboard -> Agent Ops Console (format: qrfast_live_...)."
+      }
+    },
+    "headers": {
+      "RateLimitLimit": {
+        "description": "Maximum requests allowed per 60-second window (60 for Pro, 240 for Business).",
+        "schema": { "type": "integer" }
+      },
+      "RateLimitRemaining": {
+        "description": "Remaining requests in the current 60-second window.",
+        "schema": { "type": "integer" }
+      },
+      "RateLimitReset": {
+        "description": "Unix epoch timestamp in seconds when the current rate-limit window resets.",
+        "schema": { "type": "integer" }
+      }
+    },
+    "responses": {
+      "BadRequestError": {
+        "description": "Invalid query parameter or request JSON body",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+            "example": {
+              "error": "Invalid status filter. Must be 'ok', 'maintenance', or 'faulty'.",
+              "code": "invalid_filter"
+            }
+          }
+        }
+      },
+      "UnauthorizedError": {
+        "description": "Missing, malformed, invalid, or revoked Bearer API key",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+            "examples": {
+              "unauthorized": {
+                "value": {
+                  "error": "Missing or malformed Bearer API key.",
+                  "code": "unauthorized"
+                }
+              },
+              "revoked": {
+                "value": {
+                  "error": "API key has been revoked.",
+                  "code": "key_revoked"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ForbiddenError": {
+        "description": "Insufficient key scope, inactive plan, or plan asset quota exceeded",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+            "examples": {
+              "insufficient_scope": {
+                "value": {
+                  "error": "API key lacks required 'write' scope.",
+                  "code": "insufficient_scope",
+                  "required_scope": "write"
+                }
+              },
+              "plan_upgrade_required": {
+                "value": {
+                  "error": "Active Pro or Business plan required for REST API and MCP access.",
+                  "code": "plan_upgrade_required"
+                }
+              }
+            }
+          }
+        }
+      },
+      "NotFoundError": {
+        "description": "Requested asset does not exist in this workspace",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+            "example": {
+              "error": "QR asset not found in this workspace.",
+              "code": "asset_not_found"
+            }
+          }
+        }
+      },
+      "RateLimitError": {
+        "description": "Workspace per-minute rate limit exceeded",
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds to wait before retrying.",
+            "schema": { "type": "integer" }
+          },
+          "X-RateLimit-Limit": { "$ref": "#/components/headers/RateLimitLimit" },
+          "X-RateLimit-Remaining": { "$ref": "#/components/headers/RateLimitRemaining" },
+          "X-RateLimit-Reset": { "$ref": "#/components/headers/RateLimitReset" }
+        },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/RateLimitErrorResponse" },
+            "example": {
+              "error": "Workspace API rate limit exceeded (60 requests/min).",
+              "code": "rate_limit_exceeded",
+              "retry_after_seconds": 18
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Pagination": {
+        "type": "object",
+        "required": ["limit", "offset", "total", "has_more"],
+        "properties": {
+          "limit": { "type": "integer" },
+          "offset": { "type": "integer" },
+          "total": { "type": "integer" },
+          "has_more": { "type": "boolean" }
+        }
+      },
+      "ScheduleStatus": {
+        "type": "object",
+        "required": ["schedule", "isOverdue", "label", "scheduleLabel"],
+        "properties": {
+          "schedule": { "type": "string", "enum": ["none", "daily", "weekly", "monthly"] },
+          "isOverdue": { "type": "boolean" },
+          "label": { "type": "string" },
+          "scheduleLabel": { "type": "string" }
+        }
+      },
+      "Asset": {
+        "type": "object",
+        "required": [
+          "id",
+          "short_code",
+          "title",
+          "category",
+          "type",
+          "folder",
+          "current_status",
+          "scan_count",
+          "schedule",
+          "scan_url",
+          "studio_url",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "short_code": { "type": "string" },
+          "title": { "type": "string" },
+          "description": { "type": ["string", "null"] },
+          "category": { "type": "string" },
+          "type": { "type": "string" },
+          "folder": { "type": "string" },
+          "current_status": { "type": "string", "enum": ["ok", "maintenance", "faulty"] },
+          "scan_count": { "type": "integer" },
+          "last_scanned_at": { "type": ["string", "null"], "format": "date-time" },
+          "last_scanned_by": { "type": ["string", "null"] },
+          "last_inspected_at": { "type": ["string", "null"], "format": "date-time" },
+          "schedule": { "$ref": "#/components/schemas/ScheduleStatus" },
+          "scan_url": { "type": "string", "format": "uri" },
+          "studio_url": { "type": "string", "format": "uri" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "CreateAssetStepInput": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "instruction": { "type": "string", "maxLength": 1000 },
+          "is_critical": { "type": "boolean" }
+        }
+      },
+      "CreateAssetChecklistInput": {
+        "type": "object",
+        "required": ["label"],
+        "properties": {
+          "label": { "type": "string", "maxLength": 200 },
+          "required": { "type": "boolean" }
+        }
+      },
+      "CreateAssetInput": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "description": { "type": ["string", "null"], "maxLength": 1000 },
+          "category": { "type": "string", "maxLength": 60, "default": "sop" },
+          "folder": { "type": ["string", "null"], "maxLength": 80 },
+          "inspection_schedule": {
+            "type": "string",
+            "enum": ["none", "daily", "weekly", "monthly"],
+            "default": "none"
+          },
+          "manager_whatsapp": { "type": ["string", "null"], "maxLength": 32 },
+          "steps": {
+            "type": "array",
+            "maxItems": 30,
+            "items": { "$ref": "#/components/schemas/CreateAssetStepInput" }
+          },
+          "checklist": {
+            "type": "array",
+            "maxItems": 30,
+            "items": { "$ref": "#/components/schemas/CreateAssetChecklistInput" }
+          }
+        }
+      },
+      "AssetListResponse": {
+        "type": "object",
+        "required": ["assets", "pagination"],
+        "properties": {
+          "assets": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Asset" }
+          },
+          "pagination": { "$ref": "#/components/schemas/Pagination" }
+        }
+      },
+      "CreateAssetsResponse": {
+        "type": "object",
+        "required": ["created", "count"],
+        "properties": {
+          "created": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Asset" }
+          },
+          "count": { "type": "integer" }
+        }
+      },
+      "InspectionLog": {
+        "type": "object",
+        "required": [
+          "id",
+          "qr_code_id",
+          "folder",
+          "inspector_name",
+          "status",
+          "equipment_status",
+          "is_duplicate_photo",
+          "has_signature",
+          "step_results",
+          "created_at"
+        ],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "qr_code_id": { "type": "string", "format": "uuid" },
+          "short_code": { "type": ["string", "null"] },
+          "asset_title": { "type": ["string", "null"] },
+          "folder": { "type": "string" },
+          "inspector_name": { "type": "string" },
+          "verified_staff_id": { "type": ["string", "null"], "format": "uuid" },
+          "status": { "type": "string", "enum": ["pass", "fail", "issue"] },
+          "equipment_status": { "type": "string", "enum": ["ok", "maintenance", "faulty"] },
+          "notes": { "type": ["string", "null"] },
+          "photo_url": { "type": ["string", "null"], "format": "uri" },
+          "photo_hash": { "type": ["string", "null"] },
+          "is_duplicate_photo": { "type": "boolean" },
+          "has_signature": { "type": "boolean" },
+          "step_results": { "type": "object", "additionalProperties": true },
+          "created_at": { "type": "string", "format": "date-time" },
+          "asset_url": { "type": ["string", "null"], "format": "uri" }
+        }
+      },
+      "InspectionListResponse": {
+        "type": "object",
+        "required": ["inspections", "pagination"],
+        "properties": {
+          "inspections": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/InspectionLog" }
+          },
+          "pagination": { "$ref": "#/components/schemas/Pagination" }
+        }
+      },
+      "HealthSummary": {
+        "type": "object",
+        "required": [
+          "window_days",
+          "total_assets",
+          "assets_by_status",
+          "overdue_assets",
+          "open_faults",
+          "total_inspections",
+          "pass_rate_percent",
+          "faulty_inspections",
+          "maintenance_inspections",
+          "flagged_duplicates",
+          "active_webhooks",
+          "dlq_count"
+        ],
+        "properties": {
+          "window_days": { "type": "integer" },
+          "total_assets": { "type": "integer" },
+          "assets_by_status": {
+            "type": "object",
+            "required": ["ok", "maintenance", "faulty"],
+            "properties": {
+              "ok": { "type": "integer" },
+              "maintenance": { "type": "integer" },
+              "faulty": { "type": "integer" }
+            }
+          },
+          "overdue_assets": { "type": "integer" },
+          "open_faults": { "type": "integer" },
+          "total_inspections": { "type": "integer" },
+          "pass_rate_percent": { "type": "number" },
+          "faulty_inspections": { "type": "integer" },
+          "maintenance_inspections": { "type": "integer" },
+          "flagged_duplicates": { "type": "integer" },
+          "active_webhooks": { "type": "integer" },
+          "dlq_count": { "type": "integer" },
+          "last_inspection_at": { "type": ["string", "null"], "format": "date-time" }
+        }
+      },
+      "HealthResponse": {
+        "type": "object",
+        "required": ["workspace_id", "plan", "summary"],
+        "properties": {
+          "workspace_id": { "type": "string", "format": "uuid" },
+          "plan": { "type": "string", "enum": ["pro", "business"] },
+          "summary": { "$ref": "#/components/schemas/HealthSummary" }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "required": ["error", "code"],
+        "properties": {
+          "error": { "type": "string" },
+          "code": { "type": "string" },
+          "required_scope": { "type": "string", "enum": ["read", "write"] }
+        }
+      },
+      "RateLimitErrorResponse": {
+        "type": "object",
+        "required": ["error", "code", "retry_after_seconds"],
+        "properties": {
+          "error": { "type": "string" },
+          "code": { "type": "string" },
+          "retry_after_seconds": { "type": "integer" }
+        }
+      }
+    }
+  }
+}

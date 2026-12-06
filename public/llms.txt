@@ -1,18 +1,43 @@
 # FastCC QR (qrfast.cc)
 
-> FastCC QR is an industrial QR SOP, equipment inspection, and compliance audit web platform built by FastCC Corp. (founded by Abdul Wahab). It is NOT a credit-card or payment QR tool.
+> FastCC QR is an industrial QR SOP, equipment inspection, and compliance audit web platform built by FastCC Corp. (founded by Abdul Wahab). It provides permanent equipment QR codes, zero-app frontline worker checklists in 5 languages, live GPS-stamped photo proof with duplicate-photo detection, a Streamable HTTP MCP server, a scoped REST API v1, and HMAC-SHA256 signed webhooks.
 
-## What FastCC QR Does
-- **Permanent Equipment QR Codes:** Generate permanent QR labels for factory machines, cloud kitchens, warehouses, and facility assets.
-- **Zero-App Worker Scan:** Frontline operators scan any QR sticker with a phone camera (no app download or login required) and optionally unlock with a 4-digit Staff PIN.
-- **5-Language Shop-Floor Checklists:** Author SOPs once in English; workers switch to Hindi, Telugu, Marathi, or Tamil in 1 tap.
-- **Anti-Fake Live GPS Photo Proof & Duplicate Detection:** Enforces live camera capture, burns date/time/GPS coordinates onto photos, and flags duplicate photo hashes automatically.
-- **AI Video & Paper-to-SOP:** Convert factory videos or paper checklists into structured mobile SOPs.
-- **Native MCP Server, Scoped API Keys & Webhooks:** Connect Claude, Cursor, or ERP systems via `https://qrfast.cc/api/mcp` and receive real-time HMAC webhooks on `inspection.failed` and `duplicate_photo.flagged`.
-- **1-Click Audit PDF & A4 Bulk Print:** Export compliance-ready FSSAI/ISO audit PDFs and print A4 sticker sheets (8, 12, or 16 per page).
+## Base URLs & Auth
+- Web App & Worker Scan URL: https://qrfast.cc/q/{short_code}
+- REST API v1 Base URL: https://qrfast.cc/api/v1
+- Streamable HTTP MCP Server: https://qrfast.cc/api/mcp
+- Authentication: `Authorization: Bearer qrfast_live_<token>` (Pro ₹999/mo or Business ₹2,999/mo)
+- Key Scopes: `read`, `write`
 
-## Key URLs
+## Machine-Readable Documentation
+- [Full LLM & Agent Documentation](https://qrfast.cc/llms-full.txt): Complete markdown reference covering auth, scopes, rate limits, MCP tools, REST endpoints, and signed webhook verification.
+- [OpenAPI 3.1.0 Specification](https://qrfast.cc/openapi.json): Machine-readable REST API v1 schema for ChatGPT Actions, LangChain, and code generators.
+- [Developer Docs Hub](https://qrfast.cc/docs): Interactive documentation, quickstarts for Claude/Cursor/n8n/cURL, and plan rate limits.
+
+## MCP Server (`/api/mcp`)
+- Transport: Streamable HTTP (`POST https://qrfast.cc/api/mcp`, JSON-RPC 2.0, MCP protocol `2025-03-26`)
+- Tools:
+  - `list_assets` (`read`) — List QR assets filtered by folder, status, or search query
+  - `get_failed_inspections` (`read`) — Query recent `faulty` and `maintenance` inspections
+  - `get_duplicate_photo_alerts` (`read`) — List submissions flagged for duplicate SHA-256 photo hashes
+  - `create_qr_asset` (`write`) — Provision a new operational QR asset with SOP steps and inspection schedule
+  - `get_audit_summary` (`read`) — Workspace compliance health, pass rate, overdue schedules, and webhook DLQ count
+
+## REST API v1 (`/api/v1`)
+- `GET /api/v1/health` (`read`) — Workspace compliance summary & open fault counts
+- `GET /api/v1/assets` (`read`) — List and filter QR assets with pagination
+- `POST /api/v1/assets` (`write`) — Create 1 to 50 QR assets with SOP steps and checklists
+- `GET /api/v1/inspections` (`read`) — Query worker inspection logs, duplicate-photo flags, and GPS photo URLs
+
+## Signed Webhooks
+- Events: `inspection.logged`, `inspection.failed`, `duplicate_photo.flagged`
+- Signing Secret: `whsec_...` (HMAC-SHA256)
+- Signature Header: `X-FastCC-Signature: t=<unix_seconds>,v1=<hex_digest>` over `${timestamp}.${rawBody}` (300s replay window)
+- Retry Schedule: `10s -> 60s -> 5m -> 30m -> 2h -> dead_letter` (5 consecutive failures open circuit breaker for 15m)
+
+## Key Product URLs
 - Home & Workbench: https://qrfast.cc/
+- Developer & Agent Docs: https://qrfast.cc/docs
 - Templates Directory: https://qrfast.cc/templates
 - Pricing: https://qrfast.cc/pricing
 - How It Works: https://qrfast.cc/how-it-works

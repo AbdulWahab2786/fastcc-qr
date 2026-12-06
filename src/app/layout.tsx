@@ -69,6 +69,14 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} ${instrumentSerif.variable} h-full antialiased`}
     >
+      <head>
+        <link
+          rel="alternate"
+          type="text/plain"
+          href="/llms.txt"
+          title="LLMs.txt"
+        />
+      </head>
       <body className="flex min-h-full flex-col bg-canvas text-ink">
         <AnalyticsProvider />
         <Navbar />

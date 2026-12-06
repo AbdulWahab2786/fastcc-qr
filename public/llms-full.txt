@@ -1,0 +1,514 @@
+# FastCC QR — Developer, REST API v1, MCP & Webhook Documentation
+
+> FastCC QR (`https://qrfast.cc`) is an industrial QR SOP, equipment inspection, and compliance audit platform. Frontline workers scan permanent QR stickers in any mobile browser (zero app install, zero worker login, 5 languages: English, हिन्दी, తెలుగు, मराठी, தமிழ்) and submit live GPS-watermarked photo proof. Managers and AI agents connect via the native Streamable HTTP MCP server, REST API v1, and HMAC-SHA256 signed webhooks.
+
+---
+
+## 1. Base URLs & Endpoints
+
+| Surface | URL | Transport / Auth |
+| :--- | :--- | :--- |
+| REST API v1 | `https://qrfast.cc/api/v1` | HTTPS JSON + Bearer API Key |
+| Streamable HTTP MCP | `https://qrfast.cc/api/mcp` | HTTPS POST JSON-RPC 2.0 + Bearer API Key |
+| Developer Docs | `https://qrfast.cc/docs` | Public HTML |
+| OpenAPI 3.1.0 Spec | `https://qrfast.cc/openapi.json` | Public JSON |
+| LLM Index | `https://qrfast.cc/llms.txt` | Public `text/plain` |
+| Worker Scan Page | `https://qrfast.cc/q/{short_code}` | Public mobile web checklist |
+| Label Studio | `https://qrfast.cc/studio/{short_code}` | Workspace / demo editor |
+
+---
+
+## 2. Authentication & Scopes
+
+API keys are minted in **Dashboard → Agent Ops Console** (`https://qrfast.cc/dashboard`). Plaintext keys are shown once upon creation and stored only as SHA-256 hashes.
+
+- **Key Format:** `qrfast_live_<random>` (regex: `^qrfast_live_[A-Za-z0-9_-]{24,80}$`)
+- **HTTP Header:** `Authorization: Bearer qrfast_live_YOUR_API_KEY`
+
+### Scopes
+- `read`: Required for `GET /api/v1/health`, `GET /api/v1/assets`, `GET /api/v1/inspections`, and read-only MCP tools (`list_assets`, `get_failed_inspections`, `get_duplicate_photo_alerts`, `get_audit_summary`).
+- `write`: Required for `POST /api/v1/assets` and the `create_qr_asset` MCP tool.
+
+### Standard Auth & Rate-Limit Error Responses
+- `401 Unauthorized` (`code: "unauthorized"`): Missing, malformed, or unknown Bearer API key.
+- `401 Unauthorized` (`code: "key_revoked"`): API key has been revoked in the dashboard.
+- `403 Forbidden` (`code: "plan_upgrade_required"`): Workspace is on the Free plan; an active Pro or Business plan is required.
+- `403 Forbidden` (`code: "insufficient_scope"`): API key lacks the required `read` or `write` scope (`required_scope` included in JSON).
+- `429 Too Many Requests` (`code: "rate_limit_exceeded"`): Workspace per-minute request limit exceeded; includes `Retry-After` header and `retry_after_seconds` field.
+
+---
+
+## 3. Rate Limits & Plans
+
+Rate limits are enforced per workspace over a 60-second fixed window. Every authenticated `/api/v1/*` and `/api/mcp` response returns:
+- `X-RateLimit-Limit`: Max requests per 60-second window
+- `X-RateLimit-Remaining`: Remaining requests in current window
+- `X-RateLimit-Reset`: Unix epoch timestamp (seconds) when the window resets
+
+| Plan | Price | QR Codes | AI SOPs | API & MCP Access | Rate Limit | Max API Keys | Max Webhooks |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Free** | `₹0/mo` | Up to 10 | 1 trial | Not included | `0 req/min` | `0` | `0` |
+| **Pro** | `₹999/mo` | Unlimited | 30 / month | Included | `60 req/min` | `5` | `5` |
+| **Business** | `₹2,999/mo` | Unlimited | Unlimited | Included | `240 req/min` | `20` | `20` |
+
+---
+
+## 4. Streamable HTTP MCP Server (`/api/mcp`)
+
+- **Endpoint:** `POST https://qrfast.cc/api/mcp`
+- **Protocol:** JSON-RPC 2.0 over Streamable HTTP (MCP Protocol Version `2025-03-26`)
+- **Server Info:** `{"name": "fastcc-qr", "version": "1.0.0"}`
+- **CORS:** `Access-Control-Allow-Origin: *`, methods `POST, DELETE, OPTIONS` (`GET` returns `405 Method Not Allowed`).
+- **Batching:** Supports single JSON-RPC objects or batch arrays of `1` to `25` requests. JSON-RPC notifications (`notifications/*` or omitted `id`) return `202 Accepted`.
+- **Supported JSON-RPC Methods:** `initialize`, `ping`, `tools/list`, `tools/call`, `notifications/*`.
+
+### Claude Desktop Config (`claude_desktop_config.json`)
+```json
+{
+  "mcpServers": {
+    "fastcc-qr": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "https://qrfast.cc/api/mcp",
+        "--header",
+        "Authorization: Bearer qrfast_live_YOUR_API_KEY"
+      ]
+    }
+  }
+}
+```
+
+### Cursor / Windsurf MCP Config (`.cursor/mcp.json`)
+```json
+{
+  "mcpServers": {
+    "fastcc-qr": {
+      "url": "https://qrfast.cc/api/mcp",
+      "headers": {
+        "Authorization": "Bearer qrfast_live_YOUR_API_KEY"
+      }
+    }
+  }
+}
+```
+
+### MCP Tools Reference
+
+#### 1. `list_assets`
+- **Scope:** `read` (`readOnlyHint: true`, `idempotentHint: true`)
+- **Description:** List operational QR assets in the FastCC QR workspace, optionally filtered by folder, equipment status, or search text.
+- **Input Schema:**
+  - `folder` (`string`, optional): Location or site folder name.
+  - `status` (`"ok" | "maintenance" | "faulty"`, optional): Filter by current equipment status.
+  - `search` (`string`, optional): Search by asset `title` or `short_code`.
+  - `limit` (`integer`, `1..100`, default `25`): Max results to return.
+- **Example `tools/call` Result:**
+```json
+{
+  "assets": [
+    {
+      "id": "8e1c4a2b-7d91-4c88-9b34-1e5f6a7b8c9d",
+      "short_code": "K7mP9xQ2",
+      "title": "DG Set 125 kVA",
+      "description": "Backup diesel generator — Plant A",
+      "category": "sop",
+      "type": "sop",
+      "folder": "Plant A",
+      "current_status": "ok",
+      "scan_count": 42,
+      "last_scanned_at": "2026-12-06T04:10:00.000Z",
+      "last_scanned_by": "Ramesh Kumar",
+      "last_inspected_at": "2026-12-06T04:10:00.000Z",
+      "schedule": {
+        "schedule": "daily",
+        "isOverdue": false,
+        "label": "Due in 18h",
+        "scheduleLabel": "Daily"
+      },
+      "scan_url": "https://qrfast.cc/q/K7mP9xQ2",
+      "studio_url": "https://qrfast.cc/studio/K7mP9xQ2",
+      "created_at": "2026-11-10T08:00:00.000Z",
+      "updated_at": "2026-12-06T04:10:00.000Z"
+    }
+  ],
+  "pagination": {
+    "limit": 25,
+    "offset": 0,
+    "total": 1,
+    "has_more": false
+  }
+}
+```
+
+#### 2. `get_failed_inspections`
+- **Scope:** `read` (`readOnlyHint: true`, `idempotentHint: true`)
+- **Description:** Retrieve recent `faulty` or `maintenance` inspection logs submitted by frontline workers.
+- **Input Schema:**
+  - `qr_id` (`string`, optional): QR asset UUID or `short_code`.
+  - `include_maintenance` (`boolean`, default `true`): Include `maintenance` status in addition to `faulty`.
+  - `since` (`string`, optional): ISO-8601 timestamp lower bound.
+  - `limit` (`integer`, `1..100`, default `25`): Max records to return.
+- **Example Result:**
+```json
+{
+  "inspections": [
+    {
+      "id": "b29a1f10-334e-4b2f-a411-9c8d7e6f5a4b",
+      "qr_code_id": "8e1c4a2b-7d91-4c88-9b34-1e5f6a7b8c9d",
+      "short_code": "K7mP9xQ2",
+      "asset_title": "DG Set 125 kVA",
+      "folder": "Plant A",
+      "inspector_name": "Ramesh Kumar",
+      "verified_staff_id": "d1122334-5566-4778-899a-bcdef0123456",
+      "status": "fail",
+      "equipment_status": "faulty",
+      "notes": "Coolant leak observed below radiator",
+      "photo_url": "https://qrfast.cc/storage/v1/object/public/inspection-photos/sample.jpg",
+      "photo_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "is_duplicate_photo": false,
+      "has_signature": true,
+      "step_results": {},
+      "created_at": "2026-12-06T04:15:00.000Z",
+      "asset_url": "https://qrfast.cc/q/K7mP9xQ2"
+    }
+  ],
+  "count": 1
+}
+```
+
+#### 3. `get_duplicate_photo_alerts`
+- **Scope:** `read` (`readOnlyHint: true`, `idempotentHint: true`)
+- **Description:** List inspection submissions flagged for duplicate photo proof (matching a prior SHA-256 photo hash within the workspace).
+- **Input Schema:**
+  - `qr_id` (`string`, optional): QR asset UUID or `short_code`.
+  - `since` (`string`, optional): ISO-8601 timestamp lower bound.
+  - `limit` (`integer`, `1..100`, default `25`).
+- **Example Result:** Returns `{ "inspections": [...], "pagination": { "limit": 25, "offset": 0, "total": 1, "has_more": false } }` with `is_duplicate_photo: true`.
+
+#### 4. `create_qr_asset`
+- **Scope:** `write` (`readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false`)
+- **Description:** Create a new operational QR code asset with optional SOP steps and inspection schedule.
+- **Input Schema:**
+  - `title` (`string`, required, `1..200` chars)
+  - `description` (`string`, optional, max `1000` chars)
+  - `category` (`string`, optional, max `60` chars, default `"sop"`)
+  - `folder` (`string`, optional, max `80` chars)
+  - `inspection_schedule` (`"none" | "daily" | "weekly" | "monthly"`, optional, default `"none"`)
+  - `manager_whatsapp` (`string`, optional, max `32` chars)
+  - `steps` (`array`, optional, max `30` items): `{ title: string (required, 1..200), instruction?: string (max 1000), is_critical?: boolean }`
+- **Example Result:**
+```json
+{
+  "created": {
+    "id": "a1b2c3d4-e5f6-4789-9012-3456789abcdef",
+    "short_code": "R4tY8nM2",
+    "title": "Cold Room Freezer #02",
+    "folder": "Kitchen",
+    "current_status": "ok",
+    "scan_url": "https://qrfast.cc/q/R4tY8nM2",
+    "studio_url": "https://qrfast.cc/studio/R4tY8nM2"
+  },
+  "count": 1
+}
+```
+
+#### 5. `get_audit_summary`
+- **Scope:** `read` (`readOnlyHint: true`, `idempotentHint: true`)
+- **Description:** Get workspace-wide compliance health: pass rate, open faults, overdue schedules, duplicate photo alerts, and webhook DLQ count.
+- **Input Schema:**
+  - `window_days` (`integer`, `1..365`, default `30`).
+- **Example Result:**
+```json
+{
+  "window_days": 30,
+  "total_assets": 42,
+  "assets_by_status": { "ok": 38, "maintenance": 2, "faulty": 2 },
+  "overdue_assets": 3,
+  "open_faults": 2,
+  "total_inspections": 310,
+  "pass_rate_percent": 96.8,
+  "faulty_inspections": 6,
+  "maintenance_inspections": 4,
+  "flagged_duplicates": 1,
+  "active_webhooks": 2,
+  "dlq_count": 0,
+  "last_inspection_at": "2026-12-06T04:15:00.000Z"
+}
+```
+
+---
+
+## 5. REST API v1 Endpoints
+
+### `GET /api/v1/health`
+- **Required Scope:** `read`
+- **Query Parameters:**
+  - `window_days` (`integer`, optional, `1..365`, default `30`)
+- **Request Example:**
+```bash
+curl -sS "https://qrfast.cc/api/v1/health?window_days=30" \
+  -H "Authorization: Bearer qrfast_live_YOUR_API_KEY"
+```
+- **Response (`200 OK`):**
+```json
+{
+  "workspace_id": "2c8d1f44-90ab-4e21-8112-4c9a12b34e56",
+  "plan": "pro",
+  "summary": {
+    "window_days": 30,
+    "total_assets": 42,
+    "assets_by_status": { "ok": 38, "maintenance": 2, "faulty": 2 },
+    "overdue_assets": 3,
+    "open_faults": 2,
+    "total_inspections": 310,
+    "pass_rate_percent": 96.8,
+    "faulty_inspections": 6,
+    "maintenance_inspections": 4,
+    "flagged_duplicates": 1,
+    "active_webhooks": 2,
+    "dlq_count": 0,
+    "last_inspection_at": "2026-12-06T04:15:00.000Z"
+  }
+}
+```
+
+### `GET /api/v1/assets`
+- **Required Scope:** `read`
+- **Query Parameters:**
+  - `folder` (`string`, optional): Filter by location/site folder (case-insensitive).
+  - `status` (`string`, optional): `ok`, `maintenance`, or `faulty`.
+  - `type` (`string`, optional): Asset type (`standard`, `sop`, `video_sop`).
+  - `q` (`string`, optional): Case-insensitive substring search across `title` and `short_code`.
+  - `limit` (`integer`, optional, `1..100`, default `50`).
+  - `offset` (`integer`, optional, `0..10000`, default `0`).
+- **Request Example:**
+```bash
+curl -sS "https://qrfast.cc/api/v1/assets?status=faulty&limit=25" \
+  -H "Authorization: Bearer qrfast_live_YOUR_API_KEY"
+```
+- **Response (`200 OK`):**
+```json
+{
+  "assets": [
+    {
+      "id": "8e1c4a2b-7d91-4c88-9b34-1e5f6a7b8c9d",
+      "short_code": "K7mP9xQ2",
+      "title": "DG Set 125 kVA",
+      "description": "Backup diesel generator — Plant A",
+      "category": "sop",
+      "type": "sop",
+      "folder": "Plant A",
+      "current_status": "faulty",
+      "scan_count": 42,
+      "last_scanned_at": "2026-12-06T04:10:00.000Z",
+      "last_scanned_by": "Ramesh Kumar",
+      "last_inspected_at": "2026-12-06T04:10:00.000Z",
+      "schedule": {
+        "schedule": "daily",
+        "isOverdue": false,
+        "label": "Due in 18h",
+        "scheduleLabel": "Daily"
+      },
+      "scan_url": "https://qrfast.cc/q/K7mP9xQ2",
+      "studio_url": "https://qrfast.cc/studio/K7mP9xQ2",
+      "created_at": "2026-11-10T08:00:00.000Z",
+      "updated_at": "2026-12-06T04:10:00.000Z"
+    }
+  ],
+  "pagination": {
+    "limit": 25,
+    "offset": 0,
+    "total": 1,
+    "has_more": false
+  }
+}
+```
+
+### `POST /api/v1/assets`
+- **Required Scope:** `write`
+- **Request Body:** Accepts a single asset object, an array of asset objects, or `{ "assets": [...] }` (1 to 50 assets per request).
+  - `title` (`string`, required, `1..200` chars)
+  - `description` (`string`, optional, max `1000` chars)
+  - `category` (`string`, optional, max `60` chars, default `"sop"`)
+  - `folder` (`string`, optional, max `80` chars)
+  - `inspection_schedule` (`"none" | "daily" | "weekly" | "monthly"`, optional, default `"none"`)
+  - `manager_whatsapp` (`string`, optional, max `32` chars)
+  - `steps` (`array`, optional, max `30` items): `{ title: string (required, 1..200), instruction?: string (max 1000), is_critical?: boolean }`
+  - `checklist` (`array`, optional, max `30` items): `{ label: string (max 200), required?: boolean }`
+- **Request Example:**
+```bash
+curl -sS -X POST "https://qrfast.cc/api/v1/assets" \
+  -H "Authorization: Bearer qrfast_live_YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "title": "Cold Room Freezer #02",
+    "folder": "Kitchen",
+    "inspection_schedule": "daily",
+    "steps": [
+      {
+        "title": "Verify compressor temperature <= -18C",
+        "instruction": "Read digital thermostat and log reading.",
+        "is_critical": true
+      }
+    ]
+  }'
+```
+- **Response (`201 Created`):**
+```json
+{
+  "created": [
+    {
+      "id": "a1b2c3d4-e5f6-4789-9012-3456789abcdef",
+      "short_code": "R4tY8nM2",
+      "title": "Cold Room Freezer #02",
+      "description": null,
+      "category": "sop",
+      "type": "sop",
+      "folder": "Kitchen",
+      "current_status": "ok",
+      "scan_count": 0,
+      "last_scanned_at": null,
+      "last_scanned_by": null,
+      "last_inspected_at": null,
+      "schedule": {
+        "schedule": "daily",
+        "isOverdue": false,
+        "label": "Due in 24h",
+        "scheduleLabel": "Daily"
+      },
+      "scan_url": "https://qrfast.cc/q/R4tY8nM2",
+      "studio_url": "https://qrfast.cc/studio/R4tY8nM2",
+      "created_at": "2026-12-06T04:20:00.000Z",
+      "updated_at": "2026-12-06T04:20:00.000Z"
+    }
+  ],
+  "count": 1
+}
+```
+
+### `GET /api/v1/inspections`
+- **Required Scope:** `read`
+- **Query Parameters:**
+  - `qr_id` (`string`, optional): Filter by asset UUID or `short_code`. Returns `404` (`asset_not_found`) if not found in workspace.
+  - `status` (`string`, optional): Filter by equipment status (`ok`, `maintenance`, `faulty`) or inspection status (`pass`, `fail`, `issue`).
+  - `is_duplicate_photo` (`"true" | "false"`, optional): Filter by duplicate SHA-256 photo flag.
+  - `since` (`string`, optional): ISO-8601 timestamp lower bound.
+  - `include_signature` (`"true"`, optional): Include raw `_signature_data_url` inside `step_results`; omitted by default while `has_signature` boolean is always returned.
+  - `limit` (`integer`, optional, `1..100`, default `50`).
+  - `offset` (`integer`, optional, `0..10000`, default `0`).
+- **Request Example:**
+```bash
+curl -sS "https://qrfast.cc/api/v1/inspections?is_duplicate_photo=true&limit=20" \
+  -H "Authorization: Bearer qrfast_live_YOUR_API_KEY"
+```
+- **Response (`200 OK`):**
+```json
+{
+  "inspections": [
+    {
+      "id": "c39b2e11-445f-4c3a-b522-8d9e0f1a2b3c",
+      "qr_code_id": "8e1c4a2b-7d91-4c88-9b34-1e5f6a7b8c9d",
+      "short_code": "K7mP9xQ2",
+      "asset_title": "DG Set 125 kVA",
+      "folder": "Plant A",
+      "inspector_name": "Suresh Verma",
+      "verified_staff_id": null,
+      "status": "pass",
+      "equipment_status": "ok",
+      "notes": null,
+      "photo_url": "https://qrfast.cc/storage/v1/object/public/inspection-photos/dup.jpg",
+      "photo_hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "is_duplicate_photo": true,
+      "has_signature": true,
+      "step_results": {},
+      "created_at": "2026-12-06T04:18:00.000Z",
+      "asset_url": "https://qrfast.cc/q/K7mP9xQ2"
+    }
+  ],
+  "pagination": {
+    "limit": 20,
+    "offset": 0,
+    "total": 1,
+    "has_more": false
+  }
+}
+```
+
+---
+
+## 6. Signed Webhooks
+
+Webhooks are provisioned in **Dashboard → Agent Ops Console**. Signing secrets start with `whsec_` and are encrypted at rest with AES-256-GCM.
+
+### Subscribed Event Types
+1. `inspection.logged` — Every completed frontline worker inspection (`ok`, `maintenance`, or `faulty`).
+2. `inspection.failed` — Triggered when `equipment_status` is `faulty` or `maintenance`, or `status` is `fail` or `issue`.
+3. `duplicate_photo.flagged` — Triggered when a worker submits a photo matching a prior SHA-256 `photo_hash` in the workspace (`is_duplicate_photo: true`).
+
+### Outbound HTTP Headers
+- `Content-Type: application/json; charset=utf-8`
+- `User-Agent: FastCC-QR-Webhooks/1.0 (+https://qrfast.cc)`
+- `X-FastCC-Event`: Event type (e.g., `inspection.failed`)
+- `X-FastCC-Delivery-Id`: Delivery UUID
+- `X-FastCC-Idempotency-Key`: Deterministic idempotency key (e.g., `insp:<inspection_id>:<event_type>`)
+- `X-FastCC-Timestamp`: Unix timestamp in seconds
+- `X-FastCC-Signature`: `t=<unix_seconds>,v1=<hmac_sha256_hex>`
+
+### Signature Verification (HMAC-SHA256)
+Compute `HMAC_SHA256(signing_secret, "${timestamp}.${rawBody}")` as lowercase hex, verify `t` is within a `300`-second (5-minute) replay window, and compare `v1` using constant-time equality.
+
+#### Node.js Verification
+```js
+const crypto = require("node:crypto");
+
+function verifyFastccWebhook(secret, sigHeader, rawBody) {
+  const parts = Object.fromEntries(
+    (sigHeader || "").split(",").map((p) => p.split("="))
+  );
+  const timestamp = Number(parts.t);
+  const receivedSig = (parts.v1 || "").toLowerCase();
+
+  if (!Number.isFinite(timestamp) || Math.abs(Math.floor(Date.now() / 1000) - timestamp) > 300) {
+    throw new Error("Webhook timestamp outside 300s replay window");
+  }
+
+  const expectedSig = crypto
+    .createHmac("sha256", secret)
+    .update(`${timestamp}.${rawBody}`, "utf8")
+    .digest("hex");
+
+  if (
+    expectedSig.length !== receivedSig.length ||
+    !crypto.timingSafeEqual(Buffer.from(expectedSig), Buffer.from(receivedSig))
+  ) {
+    throw new Error("Invalid X-FastCC-Signature");
+  }
+}
+```
+
+#### Python Verification
+```python
+import hmac, hashlib, time
+
+def verify_fastcc_webhook(secret: str, sig_header: str, raw_body: bytes) -> None:
+    parts = dict(item.split("=", 1) for item in sig_header.split(",") if "=" in item)
+    timestamp = int(parts.get("t", "0"))
+    received_sig = parts.get("v1", "").lower()
+
+    if abs(int(time.time()) - timestamp) > 300:
+        raise ValueError("Webhook timestamp outside 300s replay window")
+
+    signed_payload = f"{timestamp}.".encode("utf-8") + raw_body
+    expected_sig = hmac.new(secret.encode("utf-8"), signed_payload, hashlib.sha256).hexdigest()
+
+    if not hmac.compare_digest(expected_sig, received_sig):
+        raise ValueError("Invalid X-FastCC-Signature")
+```
+
+### Retry Backoff Schedule & Circuit Breaker
+- **Max Attempts:** `6` total attempts (initial attempt + 5 retries).
+- **Exponential Backoff Schedule:** `10s → 60s → 5m → 30m → 2h` (with ±10% jitter) → `dead_letter`.
+- **Circuit Breaker:** After `5` consecutive delivery failures on an endpoint, the circuit breaker opens for `15 minutes` (`circuit_open_until`), routing new deliveries directly to `dead_letter` for safe 1-click replay in the Dashboard.
+- **SSRF & HTTPS Policy:** Production endpoints require `https://`, disallow embedded credentials, block private/loopback/link-local/cloud-metadata IPv4 & IPv6 ranges (validated both pre-flight and at socket dial time), reject `3xx` redirects immediately, block self-referential FastCC QR domains, and enforce a `5,000ms` timeout and `16 KB` response cap.

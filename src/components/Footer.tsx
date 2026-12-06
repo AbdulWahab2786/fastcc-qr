@@ -60,6 +60,11 @@ export function Footer() {
                   Pricing
                 </Link>
               </li>
+              <li>
+                <Link href="/docs" className="hover:text-ink hover:underline">
+                  Docs &amp; API
+                </Link>
+              </li>
             </ul>
           </div>
 

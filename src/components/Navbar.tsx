@@ -95,6 +95,12 @@ export function Navbar() {
             Pricing
           </Link>
           <Link
+            href="/docs"
+            className="rounded-md px-2.5 py-1.5 text-sm font-medium text-ink-muted transition-colors hover:bg-canvas-muted hover:text-ink sm:px-3"
+          >
+            Docs
+          </Link>
+          <Link
             href="/#compare"
             className="hidden rounded-md px-3 py-1.5 text-sm font-medium text-ink-muted transition-colors hover:bg-canvas-muted hover:text-ink md:inline-flex"
           >
