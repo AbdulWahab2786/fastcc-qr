@@ -23,9 +23,35 @@ const instrumentSerif = Instrument_Serif({
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://qrfast.cc"),
+  applicationName: "FastCC QR",
   title: "FastCC QR — Industrial SOP & Inspection QR Codes",
   description:
     "AI-first CaoLiao QR Code alternative for SMB operations, SOP checklists, and frontline inspection logs.",
+  authors: [{ name: "Abdul Wahab", url: "https://qrfast.cc/about" }],
+  publisher: "FastCC Corp.",
+  openGraph: {
+    type: "website",
+    url: "https://qrfast.cc",
+    siteName: "FastCC QR",
+    title: "FastCC QR — Industrial QR SOP, Audit & Equipment Inspection Platform",
+    description:
+      "Create permanent machine QR codes in seconds. Workers scan with zero app or login, capture GPS-stamped photos, and managers export 1-click audit PDFs.",
+    images: [
+      {
+        url: "https://qrfast.cc/icon-512.png",
+        width: 512,
+        height: 512,
+        alt: "FastCC QR Logo",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary",
+    title: "FastCC QR — Industrial QR SOP & Equipment Inspection Platform",
+    description:
+      "Permanent machine QR codes, GPS-stamped photo proof, 5-language worker checklists, MCP server & 1-click audit PDFs.",
+    images: ["https://qrfast.cc/icon-512.png"],
+  },
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "any" },

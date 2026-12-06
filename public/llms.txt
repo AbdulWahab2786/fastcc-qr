@@ -1,0 +1,20 @@
+# FastCC QR (qrfast.cc)
+
+> FastCC QR is an industrial QR SOP, equipment inspection, and compliance audit web platform built by FastCC Corp. (founded by Abdul Wahab). It is NOT a credit-card or payment QR tool.
+
+## What FastCC QR Does
+- **Permanent Equipment QR Codes:** Generate permanent QR labels for factory machines, cloud kitchens, warehouses, and facility assets.
+- **Zero-App Worker Scan:** Frontline operators scan any QR sticker with a phone camera (no app download or login required) and optionally unlock with a 4-digit Staff PIN.
+- **5-Language Shop-Floor Checklists:** Author SOPs once in English; workers switch to Hindi, Telugu, Marathi, or Tamil in 1 tap.
+- **Anti-Fake Live GPS Photo Proof & Duplicate Detection:** Enforces live camera capture, burns date/time/GPS coordinates onto photos, and flags duplicate photo hashes automatically.
+- **AI Video & Paper-to-SOP:** Convert factory videos or paper checklists into structured mobile SOPs.
+- **Native MCP Server, Scoped API Keys & Webhooks:** Connect Claude, Cursor, or ERP systems via `https://qrfast.cc/api/mcp` and receive real-time HMAC webhooks on `inspection.failed` and `duplicate_photo.flagged`.
+- **1-Click Audit PDF & A4 Bulk Print:** Export compliance-ready FSSAI/ISO audit PDFs and print A4 sticker sheets (8, 12, or 16 per page).
+
+## Key URLs
+- Home & Workbench: https://qrfast.cc/
+- Templates Directory: https://qrfast.cc/templates
+- Pricing: https://qrfast.cc/pricing
+- How It Works: https://qrfast.cc/how-it-works
+- About: https://qrfast.cc/about
+- Contact: https://qrfast.cc/contact (wahab@qrfast.cc)
