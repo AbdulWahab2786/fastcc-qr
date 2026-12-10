@@ -24,9 +24,9 @@ const instrumentSerif = Instrument_Serif({
 export const metadata: Metadata = {
   metadataBase: new URL("https://qrfast.cc"),
   applicationName: "FastCC QR",
-  title: "FastCC QR — Industrial SOP & Inspection QR Codes",
+  title: "FastCC QR — AI QR Agent & Industrial SOP Inspection Platform",
   description:
-    "AI-first CaoLiao QR Code alternative for SMB operations, SOP checklists, and frontline inspection logs.",
+    "AI-agent-powered QR SOP & frontline inspection platform: describe your fleet or facility, clarify requirements, approve every SOP, and print 10–200+ QRs in minutes.",
   authors: [{ name: "Abdul Wahab", url: "https://qrfast.cc/about" }],
   publisher: "FastCC Corp.",
   openGraph: {

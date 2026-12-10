@@ -35,6 +35,11 @@
 - Signature Header: `X-FastCC-Signature: t=<unix_seconds>,v1=<hex_digest>` over `${timestamp}.${rawBody}` (300s replay window)
 - Retry Schedule: `10s -> 60s -> 5m -> 30m -> 2h -> dead_letter` (5 consecutive failures open circuit breaker for 15m)
 
+## In-App AI QR Batch Agent (`/agent`)
+- Conversational requirement gathering + SOP archetype expansion for 10–200 QRs per batch (`POST /api/ai/qr-agent`)
+- Per-QR SOP review & approval workflow (`QR 1, QR 2...`) before chunked commit (`POST /api/ai/qr-agent/commit`)
+- Batch limits: Free `10` QRs/batch (1 trial), Pro `50` QRs/batch (30 runs/mo), Business `200` QRs/batch (unlimited)
+
 ## Key Product URLs
 - Home & Workbench: https://qrfast.cc/
 - Developer & Agent Docs: https://qrfast.cc/docs

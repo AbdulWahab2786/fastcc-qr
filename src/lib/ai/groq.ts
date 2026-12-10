@@ -1,5 +1,7 @@
 export const GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions";
 export const GROQ_VISION_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct";
+export const GROQ_AGENT_MODEL =
+  process.env.GROQ_AGENT_MODEL || "openai/gpt-oss-20b";
 
 export interface GroqImageInput {
   base64Data: string;
@@ -124,6 +126,60 @@ export async function generateGroqVisionJson(
     const errMsg =
       payload?.error?.message ||
       `Groq Vision request failed with status ${response.status}.`;
+    throw new Error(errMsg);
+  }
+
+  const rawContent = payload?.choices?.[0]?.message?.content;
+  return parseAiJson(rawContent);
+}
+
+export interface GroqTextRequest {
+  systemPrompt: string;
+  prompt: string;
+  temperature?: number;
+  maxTokens?: number;
+}
+
+/**
+ * Calls Groq's OpenAI-compatible Chat Completions endpoint for text-only
+ * structured JSON reasoning (used as a free-tier fallback for the AI QR Agent).
+ */
+export async function generateGroqTextJson(
+  request: GroqTextRequest,
+): Promise<unknown> {
+  const apiKey = getGroqApiKey();
+  if (!apiKey) {
+    throw new Error(
+      "GROQ_API_KEY is not configured. Add it to .env.local to enable Groq fallback.",
+    );
+  }
+
+  const response = await fetch(GROQ_API_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: GROQ_AGENT_MODEL,
+      messages: [
+        { role: "system", content: request.systemPrompt },
+        { role: "user", content: request.prompt },
+      ],
+      response_format: { type: "json_object" },
+      temperature: request.temperature ?? 0.25,
+      max_tokens: request.maxTokens ?? 4096,
+    }),
+  });
+
+  const payload = (await response.json().catch(() => null)) as
+    | GroqChatCompletionResponse
+    | null;
+
+  if (!response.ok) {
+    const errMsg =
+      payload?.error?.message ||
+      `Groq text request failed with status ${response.status}.`;
     throw new Error(errMsg);
   }
 

@@ -9,6 +9,7 @@ import { PLAN_SPECS } from "@/lib/billing/constants";
 
 export type DocsSectionId =
   | "overview"
+  | "ai-agent"
   | "quickstart"
   | "authentication"
   | "mcp-server"
@@ -25,6 +26,7 @@ export interface SidebarNavItem {
 
 export const SIDEBAR_GUIDES: readonly SidebarNavItem[] = [
   { id: "overview", label: "Getting started" },
+  { id: "ai-agent", label: "AI QR Agent" },
   { id: "quickstart", label: "Quickstart" },
   { id: "authentication", label: "Authentication" },
 ];
@@ -38,6 +40,7 @@ export const SIDEBAR_REFERENCE: readonly SidebarNavItem[] = [
 
 export const ALL_SECTION_IDS: readonly DocsSectionId[] = [
   "overview",
+  "ai-agent",
   "quickstart",
   "authentication",
   "mcp-server",
@@ -91,6 +94,13 @@ export interface CapabilityCard {
 }
 
 export const CAPABILITY_CARDS: readonly CapabilityCard[] = [
+  {
+    targetId: "ai-agent",
+    title: "AI QR Agent",
+    count: 3,
+    summary:
+      "Clarify requirements in chat, draft 10–200+ SOPs, and approve QR 1, QR 2… before publishing.",
+  },
   {
     targetId: "mcp-server",
     title: "MCP tools",

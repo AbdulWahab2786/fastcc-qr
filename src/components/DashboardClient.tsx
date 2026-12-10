@@ -35,6 +35,7 @@ import {
 import { BulkImportModal } from "@/components/BulkImportModal";
 import { BulkPrintModal } from "@/components/BulkPrintModal";
 import { AgentOpsPanel } from "@/components/AgentOpsPanel";
+import { FastccAgentMark } from "@/components/agent/FastccAgentMark";
 import { StaffAccessPanel } from "@/components/StaffAccessPanel";
 import { trackEvent } from "@/components/AnalyticsProvider";
 import {
@@ -721,6 +722,13 @@ export function DashboardClient({
               <span>Upgrade</span>
             </Link>
           ) : null}
+          <Link
+            href="/agent"
+            className="inline-flex w-fit items-center gap-2 rounded-lg border border-action-green/30 bg-action-green/10 px-3.5 py-2.5 text-sm font-semibold text-action-green transition-colors hover:bg-action-green/15"
+          >
+            <FastccAgentMark className="h-4 w-4" />
+            <span>AI Batch Agent</span>
+          </Link>
           <button
             type="button"
             onClick={() => setIsBulkImportOpen(true)}

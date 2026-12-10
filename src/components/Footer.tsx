@@ -24,9 +24,9 @@ export function Footer() {
               </span>
             </div>
             <p className="mt-2 max-w-sm text-xs leading-relaxed text-ink-muted">
-              Built as an AI-first CaoLiao QR alternative for SMB shop floors:
-              instant permanent QR labels, multilingual SOPs, and frontline
-              inspection logs without enterprise bloat.
+              AI-agent-powered operations QR platform for SMB shop floors:
+              describe your fleet or facility, approve every SOP, and deploy
+              10–200+ permanent QR labels in minutes.
             </p>
           </div>
 
@@ -35,6 +35,11 @@ export function Footer() {
               Product
             </h3>
             <ul className="mt-2.5 space-y-2 text-xs text-ink-muted">
+              <li>
+                <Link href="/agent" className="hover:text-ink hover:underline">
+                  AI QR Agent
+                </Link>
+              </li>
               <li>
                 <Link href="/how-it-works" className="hover:text-ink hover:underline">
                   How It Works

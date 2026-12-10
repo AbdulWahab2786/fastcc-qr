@@ -50,18 +50,25 @@ export default function HowItWorksPage() {
         </h1>
 
         <p className="mx-auto mt-4 max-w-2xl text-base leading-relaxed text-ink-muted sm:text-lg">
-          One connected loop between your operations team and the shop floor.
-          Managers build QR SOPs and print A4 stickers in minutes; workers scan
-          with zero app or login to submit 5-language, GPS-verified proof.
+          One connected loop powered by our AI QR Agent. Describe your facility,
+          clarify details, approve each QR&apos;s SOP, and print A4 stickers in
+          minutes; workers scan with zero app or login for GPS-verified proof.
         </p>
 
         <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
           <Link
-            href="/studio/demo"
+            href="/agent"
             className="inline-flex items-center gap-2 rounded-md bg-action-green px-4 py-2.5 text-sm font-medium text-white transition-opacity hover:opacity-90"
           >
-            Try Label Studio Demo
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
+            Launch AI QR Agent
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+          <Link
+            href="/studio/demo"
+            className="inline-flex items-center gap-2 rounded-md border border-border bg-surface px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-canvas-muted"
+          >
+            Try Label Studio Demo
           </Link>
           <Link
             href="/q/demo"
@@ -117,12 +124,12 @@ export default function HowItWorksPage() {
               </div>
 
               <h3 className="mt-3 text-xl font-semibold text-ink">
-                Build Checklists from Paper, Video, or Templates
+                AI Agent Interview, SOP Approval, Video, or CSV
               </h3>
               <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-                Start from an industry template, upload a photo of your current
-                paper log or a short training video for AI to convert into
-                step-by-step checks, or bulk-import 50–100+ machines from CSV.
+                Chat with the AI QR Agent to generate 10–200+ QRs with
+                per-QR SOP approval before publishing, convert a paper sheet or
+                video with AI, or bulk-import from CSV.
               </p>
 
               <ul className="mt-4 space-y-2 text-sm text-ink">

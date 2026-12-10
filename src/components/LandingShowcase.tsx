@@ -7,7 +7,6 @@ import {
   KeyRound,
   Sparkles,
   ShieldCheck,
-  Webhook,
 } from "lucide-react";
 import { FounderStorySection } from "@/components/FounderStorySection";
 import { SavingsComparison } from "@/components/SavingsComparison";
@@ -21,6 +20,13 @@ interface FeatureItem {
 }
 
 const KILLER_FEATURES: FeatureItem[] = [
+  {
+    title: "Conversational AI Batch QR Agent",
+    badge: "AI AGENT · 10–200 QRs",
+    description:
+      "Describe your fleet or facility in plain language. The agent clarifies missing details, drafts SOPs, and lets you approve QR 1, QR 2… before publishing.",
+    icon: Bot,
+  },
   {
     title: "AI Video & Paper-to-SOP",
     badge: "VIDEO & PAPER AI",
@@ -46,21 +52,14 @@ const KILLER_FEATURES: FeatureItem[] = [
     title: "Native MCP Server & Scoped API Keys",
     badge: "CLAUDE & CURSOR",
     description:
-      "Connect Claude, Cursor, or custom AI agents directly to live machine health and inspection logs.",
-    icon: Bot,
-  },
-  {
-    title: "Real-Time Webhooks",
-    badge: "INSTANT ALERTS",
-    description:
-      "Instant WhatsApp, Slack, n8n, or ERP alerts on inspection.failed and duplicate_photo.flagged.",
-    icon: Webhook,
+      "Connect external AI agents directly to live machine health, inspections, and QR creation.",
+    icon: ShieldCheck,
   },
   {
     title: "1-Click Audit PDF & A4 Bulk Print",
     badge: "AUDIT & STICKERS",
     description:
-      "Export compliance-ready reports and print floor sticker sheets in seconds.",
+      "Export compliance-ready reports and print cut-ready A4 sticker sheets in seconds.",
     icon: FileCheck2,
   },
 ];
@@ -86,15 +85,15 @@ const WEBHOOK_PAYLOAD_SNIPPET = `{
 const HOW_IT_WORKS_STEPS = [
   {
     step: "01",
-    title: "Pick Template or Upload CSV",
+    title: "Chat with AI QR Agent",
     description:
-      "Start with a 1-click template, digitize a video or paper log with AI, or bulk-import via CSV.",
+      "Tell the agent your asset count, sites, and languages. It clarifies missing details and drafts 10–200+ QRs.",
   },
   {
     step: "02",
-    title: "Print A4 Stickers & Paste",
+    title: "Approve Each SOP & Print A4",
     description:
-      "Download cut-ready A4 sticker sheets (8, 12, or 16 per page) and stick them on machines.",
+      "Review QR 1, QR 2… SOP steps, request AI edits if needed, approve, and print cut-ready A4 stickers.",
   },
   {
     step: "03",

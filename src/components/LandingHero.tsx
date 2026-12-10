@@ -106,9 +106,10 @@ export function LandingHero() {
         </span>
       </h1>
 
-      <p className="mx-auto mt-6 max-w-xl font-sans text-base text-neutral-500 md:text-lg">
-        Create permanent machine QR codes in seconds. Workers scan with zero app
-        or login, capture GPS-stamped photos, and you export 1-click audit PDFs.
+      <p className="mx-auto mt-6 max-w-2xl font-sans text-base text-neutral-500 md:text-lg">
+        Tell our AI QR Agent what your facility runs—it clarifies requirements,
+        drafts 10–200+ SOPs, and gets your per-QR approval before printing.
+        Workers scan with zero app or login.
       </p>
     </div>
   );

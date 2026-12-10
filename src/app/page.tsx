@@ -6,9 +6,9 @@ import { DirectoriesMarquee } from "@/components/DirectoriesMarquee";
 
 export const metadata: Metadata = {
   title:
-    "FastCC QR — Industrial QR SOP, Audit & Equipment Inspection Platform",
+    "FastCC QR — AI QR Agent, Industrial SOP & Equipment Inspection Platform",
   description:
-    "QR SOPs, live GPS-watermarked photo proof, 5-language worker checklists, WhatsApp faulty alerts, A4 sticker sheets, and 1-click FSSAI/ISO audit PDFs for Indian factories, cloud kitchens, and warehouses.",
+    "AI-agent-powered QR SOPs, per-QR manager approval, live GPS-watermarked photo proof, 5-language worker checklists, WhatsApp faulty alerts, A4 sticker sheets, and 1-click FSSAI/ISO audit PDFs.",
   alternates: {
     canonical: "https://qrfast.cc/",
   },
@@ -60,6 +60,7 @@ const softwareApplicationJsonLd = {
   description:
     "FastCC QR (qrfast.cc) is an industrial QR SOP, equipment inspection, and compliance audit SaaS platform with GPS-watermarked photo proof, duplicate-photo detection, 5-language worker checklists, native MCP server, real-time webhooks, A4 sticker sheets, and 1-click FSSAI/ISO audit PDFs.",
   featureList: [
+    "Conversational AI Batch QR Agent (10–200+ QRs with Per-QR Approval)",
     "AI Video & Paper-to-SOP",
     "GPS-Stamped & Duplicate-Proof Photos",
     "Zero-App Scan & 4-Digit Staff PIN",

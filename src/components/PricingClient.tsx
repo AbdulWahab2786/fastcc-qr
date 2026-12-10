@@ -113,7 +113,7 @@ const TIERS: {
     period: "/mo",
     tagline: "Zero-friction start for small workshops, kitchens, and pilot trials.",
     features: [
-      `Up to ${FREE_QR_CAP} permanent QR codes (${FREE_AI_CAP} AI SOP trial)`,
+      `Up to ${FREE_QR_CAP} permanent QR codes (${FREE_AI_CAP} AI Agent batch / SOP trial)`,
       "Live GPS photo watermark & automatic duplicate-photo flagging",
       "4-digit Staff PIN lock, digital signatures & 5-language view (EN, HI, TE, MR, TA)",
       "1-click industry templates & WhatsApp Faulty alerts",
@@ -128,7 +128,8 @@ const TIERS: {
     tagline: "For active SMB shop floors, cloud kitchens, and QA audit teams.",
     badge: "Most Popular",
     features: [
-      `Unlimited QR codes & scans (${PRO_AI_CAP} AI SOPs / month)`,
+      `Unlimited QR codes & scans (${PRO_AI_CAP} AI Agent / SOP runs per month)`,
+      `AI QR Batch Agent (up to ${PLAN_SPECS.pro.aiAgentMaxBatchQrs} QRs/batch with per-QR SOP approval)`,
       "Unbranded A4 bulk sticker sheets, Full Audit PDFs & CSV export",
       "Native MCP Server, 5 scoped API keys & 5 real-time webhooks (60 req/min)",
       "4-digit Staff PIN lock, duplicate-photo alerts & site folders",
@@ -142,7 +143,7 @@ const TIERS: {
     period: "/mo",
     tagline: "Built for multi-site plants, warehouses, and high-volume rollouts.",
     features: [
-      "Unlimited QR codes, scans & AI SOPs",
+      `Unlimited QR codes, scans & AI Agent runs (up to ${PLAN_SPECS.business.aiAgentMaxBatchQrs} QRs/batch)`,
       "CSV Bulk QR Generator (import 50–100+ machines at once)",
       "Native MCP Server, 20 scoped API keys & 20 real-time webhooks (240 req/min)",
       "Multi-site / Branch folders, Staff PIN lock & duplicate-photo alerts",
@@ -164,6 +165,12 @@ const COMPARISON_MATRIX: {
     free: `Up to ${FREE_QR_CAP}`,
     pro: "Unlimited",
     business: "Unlimited",
+  },
+  {
+    feature: "AI QR Batch Agent (Clarify + Per-QR SOP Approval)",
+    free: `Up to ${PLAN_SPECS.free.aiAgentMaxBatchQrs} QRs (${FREE_AI_CAP} trial)`,
+    pro: `Up to ${PLAN_SPECS.pro.aiAgentMaxBatchQrs} QRs / batch (${PRO_AI_CAP}/mo)`,
+    business: `Up to ${PLAN_SPECS.business.aiAgentMaxBatchQrs} QRs / batch (Unlimited)`,
   },
   {
     feature: "AI Video-to-SOP & Paper-to-Form",
@@ -303,7 +310,7 @@ const BUYER_FAQS = [
   {
     question: "How fast can we roll out 50–100 machines across branches?",
     answer:
-      "In under 10 minutes. Upload your machine list via the CSV Bulk QR Generator, organize equipment by site or branch folders, and download cut-ready A4 sticker sheets (8, 12, or 16 labels per page).",
+      "In under 5 minutes using our AI QR Batch Agent (/agent)—just describe your machines, answer a few clarifying questions, approve QR 1, QR 2… SOPs, and download cut-ready A4 sticker sheets (8, 12, or 16 labels per page). You can also upload a spreadsheet via CSV Bulk Import.",
   },
 ] as const;
 

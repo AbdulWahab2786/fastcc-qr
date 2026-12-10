@@ -15,6 +15,7 @@ export interface PlanSpec {
   amountPaise: number;
   qrLimit: number | null;
   aiSopLimit: number | null;
+  aiAgentMaxBatchQrs: number;
   watermarkRemoval: boolean;
   customLogo: boolean;
   csvExport: boolean;
@@ -36,6 +37,7 @@ export const PLAN_SPECS: Record<PlanTier, PlanSpec> = {
     amountPaise: 0,
     qrLimit: FREE_QR_LIMIT,
     aiSopLimit: FREE_AI_SOP_LIMIT,
+    aiAgentMaxBatchQrs: 10,
     watermarkRemoval: false,
     customLogo: false,
     csvExport: false,
@@ -55,6 +57,7 @@ export const PLAN_SPECS: Record<PlanTier, PlanSpec> = {
     amountPaise: 99900,
     qrLimit: null,
     aiSopLimit: PRO_AI_SOP_LIMIT,
+    aiAgentMaxBatchQrs: 50,
     watermarkRemoval: true,
     customLogo: true,
     csvExport: true,
@@ -74,6 +77,7 @@ export const PLAN_SPECS: Record<PlanTier, PlanSpec> = {
     amountPaise: 299900,
     qrLimit: null,
     aiSopLimit: null,
+    aiAgentMaxBatchQrs: 200,
     watermarkRemoval: true,
     customLogo: true,
     csvExport: true,
@@ -117,6 +121,10 @@ export function isPaidPlan(plan: PlanTier): boolean {
 
 export function getAiSopLimit(plan: PlanTier): number | null {
   return PLAN_SPECS[plan].aiSopLimit;
+}
+
+export function getAiAgentMaxBatchQrs(plan: PlanTier): number {
+  return PLAN_SPECS[plan].aiAgentMaxBatchQrs;
 }
 
 export function getQrLimit(plan: PlanTier): number | null {

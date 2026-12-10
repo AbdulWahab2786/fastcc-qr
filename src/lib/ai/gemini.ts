@@ -17,6 +17,8 @@ export const DEFAULT_AI_LANGUAGES = [
 ] as const;
 
 export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
+export const GEMINI_AGENT_MODEL =
+  process.env.GEMINI_AGENT_MODEL || "gemini-3.5-flash-lite";
 
 /**
  * Initializes the official Google GenAI SDK strictly on the server.

@@ -40,6 +40,11 @@ import {
 import { QrCodePreview } from "@/components/QrCodePreview";
 import { LandingHero } from "@/components/LandingHero";
 import { trackEvent } from "@/components/AnalyticsProvider";
+import { FastccAgentMark } from "@/components/agent/FastccAgentMark";
+import {
+  GeminiChatBar,
+  type ImportedSopAttachment,
+} from "@/components/agent/GeminiChatBar";
 import {
   QrBeautifyControls,
   QrLabelThemeGrid,
@@ -98,7 +103,7 @@ import type {
 } from "@/types/ai";
 import type { Json, PlanTier } from "@/types/database";
 
-type WorkbenchTab = "video" | "paper" | "url" | "text";
+type WorkbenchTab = "agent" | "video" | "paper" | "url" | "text";
 
 const AI_LANGUAGES = ["English", "Hindi", "Hinglish", "Telugu", "Tamil"] as const;
 type AiLanguage = (typeof AI_LANGUAGES)[number];
@@ -148,8 +153,12 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
   );
 
   const [activeTab, setActiveTab] = useState<WorkbenchTab>(() =>
-    initialTemplate || initialSeoTemplate ? "text" : "url",
+    initialTemplate || initialSeoTemplate ? "text" : "agent",
   );
+  const [agentPromptInput, setAgentPromptInput] = useState("");
+  const [agentSopAttachment, setAgentSopAttachment] =
+    useState<ImportedSopAttachment | null>(null);
+  const [agentVoiceError, setAgentVoiceError] = useState<string | null>(null);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(
     () => initialTemplate?.id ?? null,
   );
@@ -423,7 +432,8 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
     managerWhatsapp,
   ]);
 
-  const isAiTab = activeTab === "video" || activeTab === "paper";
+  const isAiTab =
+    activeTab === "agent" || activeTab === "video" || activeTab === "paper";
   const currentSavedQr =
     !isAiTab && savedQr !== null && savedQr.fingerprint === currentFingerprint
       ? savedQr
@@ -1111,7 +1121,8 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
     }
   }
 
-  const tabs: { id: WorkbenchTab; label: string; icon: typeof Video }[] = [
+  const tabs: { id: WorkbenchTab; label: string; icon: typeof Video | typeof FastccAgentMark }[] = [
+    { id: "agent", label: "Operations Copilot", icon: FastccAgentMark },
     { id: "video", label: "AI Video-to-SOP", icon: Video },
     { id: "paper", label: "AI Paper-to-Form", icon: Camera },
     { id: "url", label: "Standard URL", icon: Link2 },
@@ -1222,7 +1233,7 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
             <div
               role="tablist"
               aria-label="QR Generator Mode"
-              className="grid grid-cols-2 border-b border-border bg-canvas-muted/60 sm:grid-cols-4"
+              className="grid grid-cols-2 border-b border-border bg-canvas-muted/60 sm:grid-cols-5"
             >
               {tabs.map((tab) => {
                 const Icon = tab.icon;
@@ -1255,7 +1266,136 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
 
             {/* Tab Panels */}
             <div className="p-5 sm:p-6">
-              {activeTab === "url" ? (
+              {activeTab === "agent" ? (
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-border bg-canvas p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-ink">
+                        <FastccAgentMark className="h-3.5 w-3.5 text-action-green" />
+                        OPERATIONS COPILOT · MULTI-MACHINE &amp; FLEET
+                      </span>
+                      <span className="rounded border border-border bg-surface px-2 py-0.5 font-mono text-[10px] font-medium text-ink-muted">
+                        Clarify → Review QR 1, 2… → Approve
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-xs leading-relaxed text-ink-muted">
+                      Running a refinery, factory, hotel, or fleet with many
+                      different machines? Describe or dictate your equipment—the
+                      Copilot clarifies each machine type, drafts tailored SOPs,
+                      and lets you approve every QR before printing.
+                    </p>
+                  </div>
+
+                  <div>
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-ink">
+                        Describe, dictate, or import your previous SOP
+                      </span>
+                      <span className="font-mono text-[10px] text-ink-muted">
+                        EN / HI / Hinglish
+                      </span>
+                    </div>
+
+                    <GeminiChatBar
+                      value={agentPromptInput}
+                      onChange={(next) => {
+                        setAgentPromptInput(next);
+                        setAgentVoiceError(null);
+                      }}
+                      attachment={agentSopAttachment}
+                      onAttachmentChange={(next) => {
+                        setAgentSopAttachment(next);
+                        setAgentVoiceError(null);
+                      }}
+                      onError={(msg) => setAgentVoiceError(msg)}
+                      rows={3}
+                      placeholder="e.g., Set up QRs for our refinery unit: 2 steam boilers, 4 centrifugal pumps, 2 heat exchangers, and 3 storage tanks..."
+                      submitLabel="Draft Facility SOPs"
+                      onSubmit={() => {
+                        if (agentSopAttachment && typeof window !== "undefined") {
+                          try {
+                            window.sessionStorage.setItem(
+                              "fastcc_pending_imported_sop_v1",
+                              JSON.stringify(agentSopAttachment),
+                            );
+                          } catch {
+                            // Ignore storage errors
+                          }
+                        }
+                        const clean =
+                          agentPromptInput.trim() ||
+                          (agentSopAttachment
+                            ? `Tailor and generate QRs from my imported previous SOP (${agentSopAttachment.fileName}).`
+                            : "");
+                        router.push(
+                          clean
+                            ? `/agent?prompt=${encodeURIComponent(clean)}`
+                            : "/agent",
+                        );
+                      }}
+                    />
+
+                    {agentVoiceError ? (
+                      <p className="mt-2 text-xs text-alert-red">
+                        {agentVoiceError}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      "Refinery unit: 2 boilers, 4 pumps, 2 heat exchangers, 3 tanks",
+                      "3-floor hotel kitchen: walk-in chillers, prep tables & exhaust hoods",
+                      "25 delivery vans daily check & 10 warehouse forklifts",
+                    ].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setAgentPromptInput(preset)}
+                        className="rounded-md border border-border bg-canvas px-2.5 py-1 text-[11px] text-ink-muted transition-colors hover:border-utility-blue/40 hover:text-ink"
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+                    <span className="font-mono text-[11px] text-ink-muted">
+                      10–200 QRs · Per-QR SOP approval gate
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (agentSopAttachment && typeof window !== "undefined") {
+                          try {
+                            window.sessionStorage.setItem(
+                              "fastcc_pending_imported_sop_v1",
+                              JSON.stringify(agentSopAttachment),
+                            );
+                          } catch {
+                            // Ignore storage errors
+                          }
+                        }
+                        const clean =
+                          agentPromptInput.trim() ||
+                          (agentSopAttachment
+                            ? `Tailor and generate QRs from my imported previous SOP (${agentSopAttachment.fileName}).`
+                            : "");
+                        router.push(
+                          clean
+                            ? `/agent?prompt=${encodeURIComponent(clean)}`
+                            : "/agent",
+                        );
+                      }}
+                      className="inline-flex items-center gap-2 rounded-lg bg-ink px-4 py-2 text-xs font-semibold text-surface transition-opacity hover:opacity-90"
+                    >
+                      <FastccAgentMark className="h-3.5 w-3.5 text-action-green" />
+                      <span>Open Copilot Studio</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ) : activeTab === "url" ? (
                 <div className="space-y-4">
                   <div>
                     <label

@@ -418,6 +418,66 @@ export function DocsClient({ llmsFullMarkdown }: DocsClientProps) {
             </div>
           </section>
 
+          {/* 1b. In-App AI QR Batch Agent */}
+          <section
+            id="ai-agent"
+            className="mt-14 scroll-mt-20 border-t border-border pt-10"
+          >
+            <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-action-green">
+              Built-in Agent
+            </span>
+            <h2 className="mt-1 text-2xl font-semibold tracking-tight text-ink">
+              AI QR Batch Agent (/agent)
+            </h2>
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-muted">
+              Managers don&apos;t need to build tens or hundreds of QRs one by
+              one. The AI QR Agent interviews you to resolve missing details,
+              expands SOP archetypes into draft QRs, and gates publishing behind
+              a per-QR approval queue (QR 1, QR 2…).
+            </p>
+
+            <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="rounded-xl border border-border bg-surface p-4">
+                <p className="font-mono text-[11px] font-semibold uppercase text-utility-blue">
+                  01 · Clarify
+                </p>
+                <p className="mt-1 text-sm font-semibold text-ink">
+                  Requirement Q&amp;A
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                  Clarifies asset counts, naming ranges, folders, schedules,
+                  WhatsApp escalation, and worker languages without burning AI
+                  batch quota.
+                </p>
+              </div>
+              <div className="rounded-xl border border-border bg-surface p-4">
+                <p className="font-mono text-[11px] font-semibold uppercase text-action-green">
+                  02 · Review SOPs
+                </p>
+                <p className="mt-1 text-sm font-semibold text-ink">
+                  Per-QR Approval Gate
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                  Inspect QR 1, QR 2… SOP steps, checklist items, and label
+                  preview. Approve, edit inline, or ask the Agent to revise one
+                  QR or a whole group.
+                </p>
+              </div>
+              <div className="rounded-xl border border-border bg-surface p-4">
+                <p className="font-mono text-[11px] font-semibold uppercase text-ink">
+                  03 · Publish
+                </p>
+                <p className="mt-1 text-sm font-semibold text-ink">
+                  Chunked Commit &amp; Print
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                  Only approved QRs are saved to Supabase in 20-row chunks and
+                  ready for A4 sticker PDF printing.
+                </p>
+              </div>
+            </div>
+          </section>
+
           {/* 2. 3-Step Quickstart Timeline */}
           <section id="quickstart" className="mt-14 scroll-mt-20">
             <h2 className="text-lg font-semibold tracking-tight text-ink">
@@ -981,6 +1041,7 @@ export function DocsClient({ llmsFullMarkdown }: DocsClientProps) {
                   <tr className="border-b border-border bg-canvas text-xs font-medium text-ink-muted">
                     <th className="px-4 py-2.5">Plan</th>
                     <th className="px-4 py-2.5">Price</th>
+                    <th className="px-4 py-2.5">AI Agent Batch</th>
                     <th className="px-4 py-2.5">Speed limit</th>
                     <th className="px-4 py-2.5">API keys</th>
                     <th className="px-4 py-2.5">Webhooks</th>
@@ -994,6 +1055,9 @@ export function DocsClient({ llmsFullMarkdown }: DocsClientProps) {
                       </td>
                       <td className="px-4 py-2.5 font-mono text-ink">
                         ₹{spec.priceInr.toLocaleString("en-IN")}/mo
+                      </td>
+                      <td className="px-4 py-2.5 font-mono text-ink">
+                        {spec.aiAgentMaxBatchQrs} QRs/batch
                       </td>
                       <td className="px-4 py-2.5 font-mono text-ink">
                         {spec.apiRateLimitPerMin > 0

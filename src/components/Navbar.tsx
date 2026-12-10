@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
 import { SignOutButton } from "@/components/NavbarAuthControls";
+import { FastccAgentMark } from "@/components/agent/FastccAgentMark";
 import { hasSupabaseEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 
@@ -71,6 +72,13 @@ export function Navbar() {
           className="flex items-center gap-1 sm:gap-2"
         >
           <Link
+            href="/agent"
+            className="inline-flex items-center gap-1.5 rounded-md border border-action-green/30 bg-action-green/10 px-2.5 py-1.5 text-sm font-semibold text-action-green transition-colors hover:bg-action-green/15 sm:px-3"
+          >
+            <FastccAgentMark className="h-3.5 w-3.5" />
+            <span>AI Agent</span>
+          </Link>
+          <Link
             href="/how-it-works"
             className="rounded-md px-2.5 py-1.5 text-sm font-medium text-ink-muted transition-colors hover:bg-canvas-muted hover:text-ink sm:px-3"
           >
@@ -99,12 +107,6 @@ export function Navbar() {
             className="rounded-md px-2.5 py-1.5 text-sm font-medium text-ink-muted transition-colors hover:bg-canvas-muted hover:text-ink sm:px-3"
           >
             Docs
-          </Link>
-          <Link
-            href="/#compare"
-            className="hidden rounded-md px-3 py-1.5 text-sm font-medium text-ink-muted transition-colors hover:bg-canvas-muted hover:text-ink md:inline-flex"
-          >
-            Compare
           </Link>
           <Suspense
             fallback={
