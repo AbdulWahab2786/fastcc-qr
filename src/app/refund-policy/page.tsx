@@ -86,10 +86,10 @@ export default function RefundPolicyPage() {
             <p>
               To request a refund, please email{" "}
               <a
-                href="mailto:wahab@qrfast.cc"
+                href="mailto:mawahab2786@gmail.com"
                 className="font-medium text-utility-blue hover:underline"
               >
-                wahab@qrfast.cc
+                mawahab2786@gmail.com
               </a>{" "}
               within 7 days of the charge with your account email and Razorpay
               payment or order ID.

@@ -1,13 +1,10 @@
 import { NextResponse } from "next/server";
-import type { Schema } from "@google/genai";
+import { requireAuthenticatedUser } from "@/lib/ai/gemini";
 import {
-  GEMINI_AGENT_MODEL,
-  GEMINI_MODEL,
-  getGeminiClient,
-  parseGeminiJson,
-  requireAuthenticatedUser,
-} from "@/lib/ai/gemini";
-import { generateGroqTextJson, getGroqApiKey } from "@/lib/ai/groq";
+  acquireUserAgentLock,
+  isAiAgentEnabled,
+  runHarnessJsonCompletion,
+} from "@/lib/ai/harness";
 import { expandBlueprintToDrafts } from "@/lib/ai/qr-agent-expander";
 import {
   AGENT_CHAT_OR_DRAFT_SCHEMA,
@@ -35,7 +32,6 @@ import { createClient } from "@/lib/supabase/server";
 import type {
   AgentDraftQr,
   AgentQuotaInfo,
-  AiAgentProvider,
   QrAgentApiResponse,
 } from "@/types/qr-agent";
 
@@ -66,68 +62,18 @@ function sanitizeHistory(raw: unknown): IncomingHistoryItem[] {
     .filter((item) => item.content.length > 0);
 }
 
-async function runAgentJsonCompletion(params: {
-  systemPrompt: string;
-  userPrompt: string;
-  schema: Schema;
-  groqSchemaHint: string;
-}): Promise<{ parsed: unknown; providerUsed: AiAgentProvider }> {
-  const errors: string[] = [];
-
-  if (process.env.GEMINI_API_KEY?.trim()) {
-    const ai = getGeminiClient();
-    const candidateModels = Array.from(
-      new Set([GEMINI_AGENT_MODEL, GEMINI_MODEL]),
-    );
-
-    for (const model of candidateModels) {
-      try {
-        const response = await ai.models.generateContent({
-          model,
-          contents: [params.userPrompt],
-          config: {
-            systemInstruction: params.systemPrompt,
-            responseMimeType: "application/json",
-            responseSchema: params.schema,
-            temperature: 0.25,
-          },
-        });
-        return {
-          parsed: parseGeminiJson(response.text),
-          providerUsed: "gemini",
-        };
-      } catch (err) {
-        errors.push(
-          `Gemini(${model}): ${err instanceof Error ? err.message : "failed"}`,
-        );
-      }
-    }
-  }
-
-  if (getGroqApiKey()) {
-    try {
-      const parsed = await generateGroqTextJson({
-        systemPrompt: `${params.systemPrompt}\n\nJSON SHAPE REMINDER:\n${params.groqSchemaHint}`,
-        prompt: params.userPrompt,
-        temperature: 0.25,
-        maxTokens: 4096,
-      });
-      return { parsed, providerUsed: "groq" };
-    } catch (err) {
-      errors.push(
-        `Groq: ${err instanceof Error ? err.message : "failed"}`,
-      );
-    }
-  }
-
-  throw new Error(
-    errors.length > 0
-      ? `AI Agent could not complete request (${errors.join(" | ")})`
-      : "No AI provider configured. Set GEMINI_API_KEY or GROQ_API_KEY.",
-  );
-}
-
 export async function POST(request: Request) {
+  if (!isAiAgentEnabled()) {
+    return NextResponse.json(
+      {
+        error:
+          "AI QR Agent is temporarily paused for maintenance. You can still create QRs manually from the Studio.",
+        code: "AGENT_DISABLED",
+      },
+      { status: 503 },
+    );
+  }
+
   const user = await requireAuthenticatedUser();
   if (!user) {
     return NextResponse.json(
@@ -172,7 +118,20 @@ export async function POST(request: Request) {
       ? body.action
       : "chat";
 
-  const supabase = await createClient();
+  const releaseLock = acquireUserAgentLock(user.id);
+  if (!releaseLock) {
+    return NextResponse.json(
+      {
+        error:
+          "Another AI QR Agent request is already running for your account. Please wait a moment.",
+        code: "CONCURRENCY_LOCKED",
+      },
+      { status: 409 },
+    );
+  }
+
+  try {
+    const supabase = await createClient();
   const [planStatus, { data: qrRows, count: qrCount }] = await Promise.all([
     getUserPlanStatus(supabase, user.id),
     supabase
@@ -242,42 +201,38 @@ export async function POST(request: Request) {
       `MANAGER FEEDBACK: ${feedback}`,
     ].join("\n");
 
-    try {
-      const { parsed, providerUsed } = await runAgentJsonCompletion({
-        systemPrompt: buildRevisionSystemPrompt(),
-        userPrompt: revisionPrompt,
-        schema: AGENT_REVISION_SCHEMA,
-        groqSchemaHint:
-          '{"message":"string","revisionSummary":"string","updatedFields":{"title?":"string","description?":"string","folder?":"string","inspectionSchedule?":"none|daily|weekly|monthly","managerWhatsapp?":"string","steps?":[{"stepNumber":1,"title":"string","instruction":"string","isCritical":true,"translations":[{"language":"Hindi","title":"string","description":"string"}]}],"checklist?":[{"label":"string","required":true}]}}',
-      });
+    const completion = await runHarnessJsonCompletion({
+      action: "revise",
+      systemPrompt: buildRevisionSystemPrompt(),
+      userPrompt: revisionPrompt,
+      schema: AGENT_REVISION_SCHEMA,
+      groqSchemaHint:
+        '{"message":"string","revisionSummary":"string","updatedFields":{"title?":"string","description?":"string","folder?":"string","inspectionSchedule?":"none|daily|weekly|monthly","managerWhatsapp?":"string","steps?":[{"stepNumber":1,"title":"string","instruction":"string","isCritical":true,"translations":[{"language":"Hindi","title":"string","description":"string"}]}],"checklist?":[{"label":"string","required":true}]}}',
+    });
 
-      const normalized = normalizeRevisionPayload(parsed, currentDraft);
-      const result: QrAgentApiResponse = {
-        status: "revised",
-        providerUsed,
-        message: normalized.message,
-        targetDraftId: currentDraft.draftId,
-        applyToGroup,
-        revisionSummary: normalized.revisionSummary,
-        updatedFields: normalized.updatedFields as QrAgentApiResponse extends {
-          status: "revised";
-        }
-          ? QrAgentApiResponse["updatedFields"]
-          : never,
-      };
-
-      return NextResponse.json(result, { status: 200 });
-    } catch (err) {
+    if (!completion.ok) {
       return NextResponse.json(
-        {
-          error:
-            err instanceof Error
-              ? err.message
-              : "Could not process revision request.",
-        },
-        { status: 502 },
+        { error: completion.error, code: completion.code },
+        { status: completion.code === "AGENT_DISABLED" ? 503 : 502 },
       );
     }
+
+    const normalized = normalizeRevisionPayload(completion.parsed, currentDraft);
+    const result: QrAgentApiResponse = {
+      status: "revised",
+      providerUsed: completion.providerUsed,
+      message: normalized.message,
+      targetDraftId: currentDraft.draftId,
+      applyToGroup,
+      revisionSummary: normalized.revisionSummary,
+      updatedFields: normalized.updatedFields as QrAgentApiResponse extends {
+        status: "revised";
+      }
+        ? QrAgentApiResponse["updatedFields"]
+        : never,
+    };
+
+    return NextResponse.json(result, { status: 200 });
   }
 
   // action === "chat" | "generate_now"
@@ -320,120 +275,120 @@ export async function POST(request: Request) {
     forceGenerate,
   });
 
-  try {
-    const { parsed, providerUsed } = await runAgentJsonCompletion({
-      systemPrompt,
-      userPrompt: `CONVERSATION HISTORY:\n${conversationTranscript}`,
-      schema: AGENT_CHAT_OR_DRAFT_SCHEMA,
-      groqSchemaHint:
-        'Either {"status":"clarifying","message":"string","requirementsSummary":{"assetGroups":[],"totalEstimatedQrs":null,"folders":[],"schedule":null,"languages":[],"managerWhatsapp":null,"labelTheme":null,"missingNotes":[]},"questions":[{"id":"q1","question":"string","hint":"string","selectionType":"single|multi|text","options":["opt1","opt2"],"allowCustomInput":true}]} OR {"status":"draft_ready","message":"string","requirementsSummary":{...},"archetypes":[{"archetypeId":"arch_1","name":"string","category":"sop","description":"string","inspectionSchedule":"daily","labelTheme":"equipment-inspection","themeColor":"industrial-blue","dotStyle":"square","steps":[{"stepNumber":1,"title":"string","instruction":"string","isCritical":true,"translations":[]}],"checklist":[{"label":"string","required":true}]}],"expansionSpecs":[{"archetypeId":"arch_1","folder":"Main","managerWhatsapp":"","titles":[],"sequence":{"prefix":"Asset-","start":1,"end":10,"padWidth":2,"suffix":""}}]}',
-    });
+  const completion = await runHarnessJsonCompletion({
+    action,
+    systemPrompt,
+    userPrompt: `CONVERSATION HISTORY:\n${conversationTranscript}`,
+    schema: AGENT_CHAT_OR_DRAFT_SCHEMA,
+    groqSchemaHint:
+      'Either {"status":"clarifying","message":"string","requirementsSummary":{"assetGroups":[],"totalEstimatedQrs":null,"folders":[],"schedule":null,"languages":[],"managerWhatsapp":null,"labelTheme":null,"missingNotes":[]},"questions":[{"id":"q1","question":"string","hint":"string","selectionType":"single|multi|text","options":["opt1","opt2"],"allowCustomInput":true}]} OR {"status":"draft_ready","message":"string","requirementsSummary":{...},"archetypes":[{"archetypeId":"arch_1","name":"string","category":"sop","description":"string","inspectionSchedule":"daily","labelTheme":"equipment-inspection","themeColor":"industrial-blue","dotStyle":"square","steps":[{"stepNumber":1,"title":"string","instruction":"string","isCritical":true,"translations":[]}],"checklist":[{"label":"string","required":true}]}],"expansionSpecs":[{"archetypeId":"arch_1","folder":"Main","managerWhatsapp":"","titles":[],"sequence":{"prefix":"Asset-","start":1,"end":10,"padWidth":2,"suffix":""}}]}',
+  });
 
-    const rawObj = isRecord(parsed) ? parsed : {};
-    const status =
-      rawObj.status === "draft_ready" || forceGenerate
-        ? "draft_ready"
-        : "clarifying";
-    const requirementsSummary = normalizeRequirementsSummary(
-      rawObj.requirementsSummary,
+  if (!completion.ok) {
+    return NextResponse.json(
+      { error: completion.error, code: completion.code },
+      { status: completion.code === "AGENT_DISABLED" ? 503 : 502 },
     );
-    const message =
-      typeof rawObj.message === "string" && rawObj.message.trim()
-        ? rawObj.message.trim()
-        : status === "draft_ready"
-          ? "Here are your drafted QRs and SOPs. Please review and approve each item before publishing."
-          : "Could you clarify a few details so I can prepare the exact QR SOPs?";
+  }
 
-    if (status === "clarifying") {
-      const questions = normalizeClarifyingQuestions(rawObj.questions);
-      const responsePayload: QrAgentApiResponse = {
-        status: "clarifying",
-        providerUsed,
-        message,
-        questions,
-        requirementsSummary,
-        quotaInfo,
-      };
-      return NextResponse.json(responsePayload, { status: 200 });
-    }
+  const { parsed, providerUsed } = completion;
+  const rawObj = isRecord(parsed) ? parsed : {};
+  const status =
+    rawObj.status === "draft_ready" || forceGenerate
+      ? "draft_ready"
+      : "clarifying";
+  const requirementsSummary = normalizeRequirementsSummary(
+    rawObj.requirementsSummary,
+  );
+  const message =
+    typeof rawObj.message === "string" && rawObj.message.trim()
+      ? rawObj.message.trim()
+      : status === "draft_ready"
+        ? "Here are your drafted QRs and SOPs. Please review and approve each item before publishing."
+        : "Could you clarify a few details so I can prepare the exact QR SOPs?";
 
-    // Check AI SOP quota before returning generated batch
-    if (aiSopLimit !== null && planStatus.aiSopsUsed >= aiSopLimit) {
-      return NextResponse.json(
-        {
-          error:
-            plan === "free"
-              ? "Free plan AI batch trial used (1/1). Upgrade to Pro for 30 AI generations/month and up to 50 QRs per batch."
-              : `Pro plan monthly AI limit reached (${aiSopLimit}/${aiSopLimit}). Upgrade to Business for unlimited AI batches.`,
-          code: "AI_LIMIT_REACHED",
-          upgradeRequired: true,
-        },
-        { status: 402 },
-      );
-    }
-
-    const archetypes = normalizeArchetypes(rawObj.archetypes);
-    const expansionSpecs = normalizeExpansionSpecs(rawObj.expansionSpecs);
-
-    if (archetypes.length === 0) {
-      return NextResponse.json(
-        {
-          error:
-            "AI Agent could not build valid SOP archetypes from the conversation. Please add a bit more detail and retry.",
-        },
-        { status: 422 },
-      );
-    }
-
-    const effectiveSpecs =
-      expansionSpecs.length > 0
-        ? expansionSpecs
-        : [
-            {
-              archetypeId: archetypes[0].archetypeId,
-              folder: requirementsSummary.folders[0] ?? "",
-              managerWhatsapp: requirementsSummary.managerWhatsapp ?? "",
-              titles: [archetypes[0].name],
-              sequence: null,
-            },
-          ];
-
-    const expanded = expandBlueprintToDrafts(
-      archetypes,
-      effectiveSpecs,
-      maxBatchQrs,
-    );
-
-    await incrementUserAiSopsUsed(supabase, user.id);
-
+  if (status === "clarifying") {
+    const questions = normalizeClarifyingQuestions(rawObj.questions);
     const responsePayload: QrAgentApiResponse = {
-      status: "draft_ready",
+      status: "clarifying",
       providerUsed,
-      message: expanded.truncated
-        ? `${message} (Capped to ${expanded.drafts.length} QRs based on your ${plan.toUpperCase()} plan batch limit of ${maxBatchQrs}.)`
-        : message,
+      message,
+      questions,
       requirementsSummary,
-      archetypes,
-      drafts: expanded.drafts,
-      quotaInfo: {
-        ...quotaInfo,
-        aiSopsUsed: planStatus.aiSopsUsed + 1,
-        truncatedFromCount: expanded.truncated
-          ? expanded.totalRequested
-          : undefined,
-      },
+      quotaInfo,
     };
-
     return NextResponse.json(responsePayload, { status: 200 });
-  } catch (err) {
+  }
+
+  // Check AI SOP quota before returning generated batch
+  if (aiSopLimit !== null && planStatus.aiSopsUsed >= aiSopLimit) {
     return NextResponse.json(
       {
         error:
-          err instanceof Error
-            ? err.message
-            : "AI QR Agent failed to generate a response.",
+          plan === "free"
+            ? "Free plan AI batch trial used (1/1). Upgrade to Pro for 30 AI generations/month and up to 50 QRs per batch."
+            : `Pro plan monthly AI limit reached (${aiSopLimit}/${aiSopLimit}). Upgrade to Business for unlimited AI batches.`,
+        code: "AI_LIMIT_REACHED",
+        upgradeRequired: true,
       },
-      { status: 502 },
+      { status: 402 },
     );
+  }
+
+  const archetypes = normalizeArchetypes(rawObj.archetypes);
+  const expansionSpecs = normalizeExpansionSpecs(rawObj.expansionSpecs);
+
+  if (archetypes.length === 0) {
+    return NextResponse.json(
+      {
+        error:
+          "AI Agent could not build valid SOP archetypes from the conversation. Please add a bit more detail and retry.",
+      },
+      { status: 422 },
+    );
+  }
+
+  const effectiveSpecs =
+    expansionSpecs.length > 0
+      ? expansionSpecs
+      : [
+          {
+            archetypeId: archetypes[0].archetypeId,
+            folder: requirementsSummary.folders[0] ?? "",
+            managerWhatsapp: requirementsSummary.managerWhatsapp ?? "",
+            titles: [archetypes[0].name],
+            sequence: null,
+          },
+        ];
+
+  const expanded = expandBlueprintToDrafts(
+    archetypes,
+    effectiveSpecs,
+    maxBatchQrs,
+  );
+
+  await incrementUserAiSopsUsed(supabase, user.id);
+
+  const responsePayload: QrAgentApiResponse = {
+    status: "draft_ready",
+    providerUsed,
+    message: expanded.truncated
+      ? `${message} (Capped to ${expanded.drafts.length} QRs based on your ${plan.toUpperCase()} plan batch limit of ${maxBatchQrs}.)`
+      : message,
+    requirementsSummary,
+    archetypes,
+    drafts: expanded.drafts,
+    quotaInfo: {
+      ...quotaInfo,
+      aiSopsUsed: planStatus.aiSopsUsed + 1,
+      truncatedFromCount: expanded.truncated
+        ? expanded.totalRequested
+        : undefined,
+    },
+  };
+
+  return NextResponse.json(responsePayload, { status: 200 });
+  } finally {
+    releaseLock();
   }
 }

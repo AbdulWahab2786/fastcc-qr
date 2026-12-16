@@ -128,10 +128,10 @@ export function Footer() {
               </li>
               <li>
                 <a
-                  href="mailto:wahab@qrfast.cc"
+                  href="mailto:mawahab2786@gmail.com"
                   className="hover:text-ink hover:underline"
                 >
-                  wahab@qrfast.cc
+                  mawahab2786@gmail.com
                 </a>
               </li>
             </ul>

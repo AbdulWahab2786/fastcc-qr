@@ -42,10 +42,10 @@ export default function ContactPage() {
             </h2>
             <p className="mt-2">
               <a
-                href="mailto:wahab@qrfast.cc"
+                href="mailto:mawahab2786@gmail.com"
                 className="text-base font-semibold text-utility-blue hover:underline"
               >
-                wahab@qrfast.cc
+                mawahab2786@gmail.com
               </a>
             </p>
             <p className="mt-2 text-sm leading-relaxed text-ink-muted">

@@ -143,11 +143,23 @@ export function QrAgentWorkspace({
   const remainingQrSlots =
     qrLimit === null ? null : Math.max(0, qrLimit - existingQrCount);
 
+  const chatAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      chatAbortRef.current?.abort();
+    };
+  }, []);
+
   const sendAgentMessages = useCallback(
     async (
       nextMessages: AgentChatMessage[],
       action: "chat" | "generate_now" = "chat",
     ) => {
+      chatAbortRef.current?.abort();
+      const controller = new AbortController();
+      chatAbortRef.current = controller;
+
       setIsThinking(true);
       setErrorBanner(null);
       setUpgradePrompt(null);
@@ -156,6 +168,7 @@ export function QrAgentWorkspace({
         const res = await fetch("/api/ai/qr-agent", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
           body: JSON.stringify({
             action,
             messages: nextMessages.map((m) => ({
@@ -214,12 +227,17 @@ export function QrAgentWorkspace({
           };
           setMessages((prev) => [...prev, assistantMsg]);
         }
-      } catch {
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
         setErrorBanner(
           "Network error while contacting the AI QR Agent. Please try again.",
         );
       } finally {
-        setIsThinking(false);
+        if (chatAbortRef.current === controller) {
+          setIsThinking(false);
+        }
       }
     },
     [],

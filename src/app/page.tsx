@@ -39,7 +39,7 @@ const organizationJsonLd = {
     width: 512,
     height: 512,
   },
-  email: "wahab@qrfast.cc",
+  email: "mawahab2786@gmail.com",
   founder: {
     "@type": "Person",
     name: "Abdul Wahab",
@@ -56,7 +56,7 @@ const softwareApplicationJsonLd = {
   url: "https://qrfast.cc",
   image: "https://qrfast.cc/icon-512.png",
   logo: "https://qrfast.cc/icon-512.png",
-  email: "wahab@qrfast.cc",
+  email: "mawahab2786@gmail.com",
   description:
     "FastCC QR (qrfast.cc) is an industrial QR SOP, equipment inspection, and compliance audit SaaS platform with GPS-watermarked photo proof, duplicate-photo detection, 5-language worker checklists, native MCP server, real-time webhooks, A4 sticker sheets, and 1-click FSSAI/ISO audit PDFs.",
   featureList: [

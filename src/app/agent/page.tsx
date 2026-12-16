@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
+import { AgentErrorBoundary } from "@/components/agent/AgentErrorBoundary";
 import { QrAgentWorkspace } from "@/components/agent/QrAgentWorkspace";
 import { getUserPlanStatus } from "@/lib/billing/plans";
 import { hasSupabaseEnv } from "@/lib/supabase/env";
@@ -49,14 +50,16 @@ async function AgentContent({ searchParams }: AgentPageProps) {
   ]);
 
   return (
-    <QrAgentWorkspace
-      userId={user.id}
-      userEmail={user.email ?? ""}
-      plan={planStatus.effectivePlan}
-      existingQrCount={existingQrCount ?? 0}
-      aiSopsUsed={planStatus.aiSopsUsed}
-      initialPrompt={cleanPrompt}
-    />
+    <AgentErrorBoundary>
+      <QrAgentWorkspace
+        userId={user.id}
+        userEmail={user.email ?? ""}
+        plan={planStatus.effectivePlan}
+        existingQrCount={existingQrCount ?? 0}
+        aiSopsUsed={planStatus.aiSopsUsed}
+        initialPrompt={cleanPrompt}
+      />
+    </AgentErrorBoundary>
   );
 }
 

@@ -132,10 +132,10 @@ export default function PrivacyPage() {
               your account and associated inspection data at any time by
               emailing{" "}
               <a
-                href="mailto:wahab@qrfast.cc"
+                href="mailto:mawahab2786@gmail.com"
                 className="font-medium text-utility-blue hover:underline"
               >
-                wahab@qrfast.cc
+                mawahab2786@gmail.com
               </a>
               . We will process verified deletion requests promptly.
             </p>
