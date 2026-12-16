@@ -15,10 +15,15 @@ function getWebhookEncryptionKey(): Buffer {
   if (typeof window !== "undefined") {
     throw new Error("Webhook encryption must only run on the server.");
   }
-  const raw =
+  const configured =
     process.env.WEBHOOK_ENCRYPTION_KEY?.trim() ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
-    "fastcc-dev-webhook-encryption-key";
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!configured && process.env.NODE_ENV === "production") {
+    throw new Error(
+      "WEBHOOK_ENCRYPTION_KEY or SUPABASE_SERVICE_ROLE_KEY must be set in production.",
+    );
+  }
+  const raw = configured || "fastcc-dev-webhook-encryption-key";
   return crypto
     .createHash("sha256")
     .update(`fastcc:webhook-secret:v1:${raw}`)

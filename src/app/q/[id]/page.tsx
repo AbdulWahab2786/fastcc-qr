@@ -132,7 +132,26 @@ async function loadWorkerQrData(rawId: string): Promise<{
       }
     }
 
-    const { data: stepRows, error: stepsError } = await supabase
+    if (pinLock.required && !pinLock.unlocked) {
+      const redactedRecord: QrCodeRow = {
+        ...qrRow,
+        description: null,
+        config_json: {},
+        last_scanned_by: null,
+      };
+      return {
+        record: redactedRecord,
+        steps: [],
+        pinLock,
+      };
+    }
+
+    const stepsClient =
+      pinLock.required && pinLock.unlocked
+        ? (createAdminClient() ?? supabase)
+        : supabase;
+
+    const { data: stepRows, error: stepsError } = await stepsClient
       .from("sop_steps")
       .select("*")
       .eq("qr_code_id", qrRow.id)

@@ -273,6 +273,25 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: updateError.message }, { status: 500 });
   }
 
+  // Rotate pin_version whenever a staff PIN changes so old 30-day worker cookies are invalidated.
+  if (updates.pin_hash) {
+    const { data: currentSettings } = await supabase
+      .from("workspace_settings")
+      .select("pin_version, require_staff_pin")
+      .eq("owner_id", user.id)
+      .maybeSingle();
+
+    const nextVersion = (currentSettings?.pin_version ?? 1) + 1;
+    await supabase.from("workspace_settings").upsert(
+      {
+        owner_id: user.id,
+        require_staff_pin: currentSettings?.require_staff_pin ?? false,
+        pin_version: nextVersion,
+      },
+      { onConflict: "owner_id" },
+    );
+  }
+
   return NextResponse.json({ staff: updated });
 }
 

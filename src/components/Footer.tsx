@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CookiePreferencesButton } from "@/components/CookieConsentBanner";
 
 export function Footer() {
   return (
@@ -125,6 +126,9 @@ export function Footer() {
                 <Link href="/refund-policy" className="hover:text-ink hover:underline">
                   Refund Policy
                 </Link>
+              </li>
+              <li>
+                <CookiePreferencesButton />
               </li>
               <li>
                 <a

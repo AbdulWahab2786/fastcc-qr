@@ -110,7 +110,7 @@ const TIERS: {
     id: PLAN_SPECS.free.id,
     name: PLAN_SPECS.free.name,
     price: formatInrPrice(PLAN_SPECS.free.priceInr),
-    period: "/mo",
+    period: "forever",
     tagline: "Zero-friction start for small workshops, kitchens, and pilot trials.",
     features: [
       `Up to ${FREE_QR_CAP} permanent QR codes (${FREE_AI_CAP} AI Agent batch / SOP trial)`,
@@ -124,7 +124,7 @@ const TIERS: {
     id: PLAN_SPECS.pro.id,
     name: PLAN_SPECS.pro.name,
     price: formatInrPrice(PLAN_SPECS.pro.priceInr),
-    period: "/mo",
+    period: "/ 30-day pass",
     tagline: "For active SMB shop floors, cloud kitchens, and QA audit teams.",
     badge: "Most Popular",
     features: [
@@ -140,7 +140,7 @@ const TIERS: {
     id: PLAN_SPECS.business.id,
     name: PLAN_SPECS.business.name,
     price: formatInrPrice(PLAN_SPECS.business.priceInr),
-    period: "/mo",
+    period: "/ 30-day pass",
     tagline: "Built for multi-site plants, warehouses, and high-volume rollouts.",
     features: [
       `Unlimited QR codes, scans & AI Agent runs (up to ${PLAN_SPECS.business.aiAgentMaxBatchQrs} QRs/batch)`,
@@ -576,12 +576,33 @@ export function PricingClient({
         })}
       </div>
 
-      <div className="mt-8 flex flex-wrap items-center justify-center gap-2 text-xs text-ink-muted">
-        <ShieldCheck className="h-4 w-4 text-action-green" />
-        <span>
-          Secured by Razorpay INR Checkout • Instant activation for 30 days • No
-          hidden per-seat fees.
-        </span>
+      <div className="mt-8 space-y-2 text-center text-xs text-ink-muted">
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <ShieldCheck className="h-4 w-4 text-action-green" />
+          <span>
+            Secured by Razorpay INR Checkout &middot; One-time 30-day prepaid
+            pass &middot; No auto-renewal &middot; Reverts to Free after 30
+            days.
+          </span>
+        </div>
+        <p>
+          Listed INR prices include applicable Indian taxes (B2B GST invoices
+          available on request). By upgrading, you agree to our{" "}
+          <Link
+            href="/terms"
+            className="font-medium text-utility-blue hover:underline"
+          >
+            Terms &amp; Conditions
+          </Link>{" "}
+          and{" "}
+          <Link
+            href="/refund-policy"
+            className="font-medium text-utility-blue hover:underline"
+          >
+            Refund Policy
+          </Link>
+          .
+        </p>
       </div>
 
       {/* Feature Comparison Matrix */}
@@ -610,10 +631,10 @@ export function PricingClient({
                   Free ({formatInrPrice(PLAN_SPECS.free.priceInr)})
                 </th>
                 <th className="px-4 py-3.5 text-action-green">
-                  Pro ({formatInrPrice(PLAN_SPECS.pro.priceInr)}/mo)
+                  Pro ({formatInrPrice(PLAN_SPECS.pro.priceInr)} / 30d)
                 </th>
                 <th className="px-4 py-3.5">
-                  Business ({formatInrPrice(PLAN_SPECS.business.priceInr)}/mo)
+                  Business ({formatInrPrice(PLAN_SPECS.business.priceInr)} / 30d)
                 </th>
               </tr>
             </thead>

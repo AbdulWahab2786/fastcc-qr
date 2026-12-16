@@ -97,6 +97,23 @@ const TEMPLATE_ICONS: Record<string, typeof Utensils> = {
   "warehouse-forklift-check": Truck,
 };
 
+function getSafePhotoUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url.trim());
+    if (parsed.protocol === "https:") return parsed.toString();
+    if (
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
+    ) {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 function formatDate(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
@@ -242,6 +259,17 @@ export function DashboardClient({
     workerName: string;
     submittedAt: string;
   } | null>(null);
+  const [isExportingAccount, setIsExportingAccount] = useState(false);
+  const [accountActionError, setAccountActionError] = useState<string | null>(
+    null,
+  );
+  const [isDeleteAccountOpen, setIsDeleteAccountOpen] = useState(false);
+  const [deleteConfirmEmail, setDeleteConfirmEmail] = useState("");
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const [deleteAccountError, setDeleteAccountError] = useState<string | null>(
+    null,
+  );
   const selectAllCheckboxRef = useRef<HTMLInputElement>(null);
   const fetchedLogsByQrRef = useRef<Map<string, InspectionLogRow[]>>(new Map());
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1422,6 +1450,104 @@ export function DashboardClient({
         )}
       </section>
 
+      <section
+        aria-labelledby="account-privacy-heading"
+        className="mt-10 rounded-xl border border-border bg-surface p-5"
+      >
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2
+              id="account-privacy-heading"
+              className="text-base font-semibold text-ink"
+            >
+              Account &amp; Privacy
+            </h2>
+            <p className="mt-1 text-xs text-ink-muted">
+              Download a JSON copy of your account, QR codes, SOP steps, and
+              inspection logs, or permanently delete your account and all
+              associated data.{" "}
+              <Link
+                href="/privacy"
+                className="font-medium text-ink underline hover:text-utility-blue"
+              >
+                Privacy Policy
+              </Link>
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              disabled={isExportingAccount}
+              onClick={async () => {
+                setAccountActionError(null);
+                setIsExportingAccount(true);
+                try {
+                  const res = await fetch("/api/account/export");
+                  if (!res.ok) {
+                    const data = (await res.json().catch(() => ({}))) as {
+                      error?: string;
+                    };
+                    throw new Error(
+                      data.error || "Failed to export account data.",
+                    );
+                  }
+                  const blob = await res.blob();
+                  const url = URL.createObjectURL(blob);
+                  const anchor = document.createElement("a");
+                  anchor.href = url;
+                  anchor.download = `fastcc-qr-export-${new Date().toISOString().slice(0, 10)}.json`;
+                  document.body.appendChild(anchor);
+                  anchor.click();
+                  anchor.remove();
+                  URL.revokeObjectURL(url);
+                } catch (err) {
+                  setAccountActionError(
+                    err instanceof Error
+                      ? err.message
+                      : "Failed to export account data.",
+                  );
+                } finally {
+                  setIsExportingAccount(false);
+                }
+              }}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-canvas px-3.5 py-2 text-xs font-semibold text-ink transition-colors hover:bg-canvas-muted disabled:opacity-60"
+            >
+              {isExportingAccount ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Download className="h-3.5 w-3.5" />
+              )}
+              <span>Export My Data (JSON)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteConfirmEmail("");
+                setDeleteConfirmText("");
+                setDeleteAccountError(null);
+                setIsDeleteAccountOpen(true);
+              }}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-alert-red/40 bg-alert-red/10 px-3.5 py-2 text-xs font-semibold text-alert-red transition-colors hover:bg-alert-red/15"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Delete Account &amp; All Data</span>
+            </button>
+          </div>
+        </div>
+
+        {accountActionError ? (
+          <div
+            role="alert"
+            className="mt-3 flex items-center gap-2 rounded-lg border border-alert-red/30 bg-alert-red/5 px-3 py-2 text-xs text-alert-red"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{accountActionError}</span>
+          </div>
+        ) : null}
+      </section>
+
       {qrCodes.length > 0 ? (
         <section
           aria-labelledby="quick-templates-heading"
@@ -1631,22 +1757,25 @@ export function DashboardClient({
                                 No notes
                               </span>
                             )}
-                            {log.photo_url ? (
-                              <a
-                                href={log.photo_url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 rounded-md border border-border bg-canvas px-2 py-1 text-xs font-medium text-utility-blue transition-colors hover:bg-canvas-muted"
-                              >
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img
-                                  src={log.photo_url}
-                                  alt={`Inspection proof by ${log.inspector_name}`}
-                                  className="h-5 w-5 rounded object-cover"
-                                />
-                                <span>View Photo</span>
-                              </a>
-                            ) : null}
+                            {(() => {
+                              const safePhotoUrl = getSafePhotoUrl(log.photo_url);
+                              return safePhotoUrl ? (
+                                <a
+                                  href={safePhotoUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 rounded-md border border-border bg-canvas px-2 py-1 text-xs font-medium text-utility-blue transition-colors hover:bg-canvas-muted"
+                                >
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={safePhotoUrl}
+                                    alt={`Inspection proof by ${log.inspector_name}`}
+                                    className="h-5 w-5 rounded object-cover"
+                                  />
+                                  <span>View Photo</span>
+                                </a>
+                              ) : null;
+                            })()}
                             {log.is_duplicate_photo ? (
                               <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
                                 <AlertTriangle className="h-3 w-3 shrink-0 text-amber-600" />
@@ -1693,6 +1822,104 @@ export function DashboardClient({
             </div>
           </div>
         )}
+      </section>
+
+      <section
+        aria-labelledby="account-privacy-heading"
+        className="mt-10 rounded-xl border border-border bg-surface p-5"
+      >
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2
+              id="account-privacy-heading"
+              className="text-base font-semibold text-ink"
+            >
+              Account &amp; Privacy
+            </h2>
+            <p className="mt-1 text-xs text-ink-muted">
+              Download a JSON copy of your account, QR codes, SOP steps, and
+              inspection logs, or permanently delete your account and all
+              associated data.{" "}
+              <Link
+                href="/privacy"
+                className="font-medium text-ink underline hover:text-utility-blue"
+              >
+                Privacy Policy
+              </Link>
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              disabled={isExportingAccount}
+              onClick={async () => {
+                setAccountActionError(null);
+                setIsExportingAccount(true);
+                try {
+                  const res = await fetch("/api/account/export");
+                  if (!res.ok) {
+                    const data = (await res.json().catch(() => ({}))) as {
+                      error?: string;
+                    };
+                    throw new Error(
+                      data.error || "Failed to export account data.",
+                    );
+                  }
+                  const blob = await res.blob();
+                  const url = URL.createObjectURL(blob);
+                  const anchor = document.createElement("a");
+                  anchor.href = url;
+                  anchor.download = `fastcc-qr-export-${new Date().toISOString().slice(0, 10)}.json`;
+                  document.body.appendChild(anchor);
+                  anchor.click();
+                  anchor.remove();
+                  URL.revokeObjectURL(url);
+                } catch (err) {
+                  setAccountActionError(
+                    err instanceof Error
+                      ? err.message
+                      : "Failed to export account data.",
+                  );
+                } finally {
+                  setIsExportingAccount(false);
+                }
+              }}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-canvas px-3.5 py-2 text-xs font-semibold text-ink transition-colors hover:bg-canvas-muted disabled:opacity-60"
+            >
+              {isExportingAccount ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Download className="h-3.5 w-3.5" />
+              )}
+              <span>Export My Data (JSON)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteConfirmEmail("");
+                setDeleteConfirmText("");
+                setDeleteAccountError(null);
+                setIsDeleteAccountOpen(true);
+              }}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-alert-red/40 bg-alert-red/10 px-3.5 py-2 text-xs font-semibold text-alert-red transition-colors hover:bg-alert-red/15"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Delete Account &amp; All Data</span>
+            </button>
+          </div>
+        </div>
+
+        {accountActionError ? (
+          <div
+            role="alert"
+            className="mt-3 flex items-center gap-2 rounded-lg border border-alert-red/30 bg-alert-red/5 px-3 py-2 text-xs text-alert-red"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{accountActionError}</span>
+          </div>
+        ) : null}
       </section>
 
       {selectedQrs.length > 0 ? (
@@ -1860,6 +2087,159 @@ export function DashboardClient({
                 className="max-h-44 w-full object-contain"
               />
             </div>
+          </div>
+        </div>
+      ) : null}
+      {isDeleteAccountOpen ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-account-modal-title"
+          onClick={() => {
+            if (!isDeletingAccount) setIsDeleteAccountOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4 backdrop-blur-[1px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-xl border border-border bg-surface p-5 shadow-xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3
+                  id="delete-account-modal-title"
+                  className="text-base font-bold text-alert-red"
+                >
+                  Delete Account &amp; All Data
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                  This permanently deletes your account, all QR codes, SOP
+                  steps, inspection logs, photos, staff PINs, API keys, and
+                  webhooks. This action cannot be undone.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isDeletingAccount}
+                onClick={() => setIsDeleteAccountOpen(false)}
+                aria-label="Close delete account modal"
+                className="rounded-md p-1 text-ink-muted transition-colors hover:bg-canvas-muted hover:text-ink disabled:opacity-50"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setDeleteAccountError(null);
+                setIsDeletingAccount(true);
+                try {
+                  const res = await fetch("/api/account", {
+                    method: "DELETE",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      confirmEmail: deleteConfirmEmail.trim(),
+                      confirmText: deleteConfirmText.trim(),
+                    }),
+                  });
+                  const data = (await res.json().catch(() => ({}))) as {
+                    ok?: boolean;
+                    error?: string;
+                  };
+                  if (!res.ok || !data.ok) {
+                    throw new Error(
+                      data.error || "Could not delete account.",
+                    );
+                  }
+                  window.location.assign("/");
+                } catch (err) {
+                  setDeleteAccountError(
+                    err instanceof Error
+                      ? err.message
+                      : "Could not delete account.",
+                  );
+                  setIsDeletingAccount(false);
+                }
+              }}
+              className="mt-4 space-y-3"
+            >
+              <div>
+                <label
+                  htmlFor="delete-confirm-email"
+                  className="block text-xs font-semibold text-ink"
+                >
+                  Type your email ({userEmail}) to confirm
+                </label>
+                <input
+                  id="delete-confirm-email"
+                  type="email"
+                  required
+                  value={deleteConfirmEmail}
+                  onChange={(e) => setDeleteConfirmEmail(e.target.value)}
+                  placeholder={userEmail}
+                  disabled={isDeletingAccount}
+                  className="mt-1 min-h-10 w-full rounded-lg border border-border bg-canvas px-3 text-sm text-ink focus:border-alert-red focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="delete-confirm-text"
+                  className="block text-xs font-semibold text-ink"
+                >
+                  Type <span className="font-mono">DELETE</span> to confirm
+                </label>
+                <input
+                  id="delete-confirm-text"
+                  type="text"
+                  required
+                  value={deleteConfirmText}
+                  onChange={(e) => setDeleteConfirmText(e.target.value)}
+                  placeholder="DELETE"
+                  disabled={isDeletingAccount}
+                  className="mt-1 min-h-10 w-full rounded-lg border border-border bg-canvas px-3 font-mono text-sm text-ink focus:border-alert-red focus:outline-none"
+                />
+              </div>
+
+              {deleteAccountError ? (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-lg border border-alert-red/30 bg-alert-red/5 p-2.5 text-xs text-alert-red"
+                >
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{deleteAccountError}</span>
+                </div>
+              ) : null}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={isDeletingAccount}
+                  onClick={() => setIsDeleteAccountOpen(false)}
+                  className="min-h-9 rounded-lg border border-border bg-canvas px-3.5 text-xs font-semibold text-ink transition-colors hover:bg-canvas-muted disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    isDeletingAccount ||
+                    deleteConfirmEmail.trim().toLowerCase() !==
+                      userEmail.trim().toLowerCase() ||
+                    deleteConfirmText.trim() !== "DELETE"
+                  }
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-alert-red px-3.5 text-xs font-semibold text-white transition-opacity hover:opacity-95 disabled:opacity-50"
+                >
+                  {isDeletingAccount ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-3.5 w-3.5" />
+                  )}
+                  <span>Permanently Delete Account</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       ) : null}

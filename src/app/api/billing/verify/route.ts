@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { isPaidPlanTier, PLAN_SPECS } from "@/lib/billing/constants";
 import { applyVerifiedPlanUpgrade } from "@/lib/billing/plans";
@@ -6,6 +7,7 @@ import {
   buildRazorpayAuthHeader,
   getRazorpayEnv,
 } from "@/lib/billing/razorpay";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { hasSupabaseEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 
@@ -19,6 +21,7 @@ interface VerifyRequestBody {
 interface RazorpayOrderLookup {
   id?: string;
   amount?: number;
+  status?: string;
   notes?: Record<string, string>;
 }
 
@@ -109,8 +112,20 @@ export async function POST(request: Request) {
     );
   }
 
+  const admin = createAdminClient();
+  if (!admin) {
+    return NextResponse.json(
+      {
+        error:
+          "Server billing verification requires SUPABASE_SERVICE_ROLE_KEY.",
+      },
+      { status: 503 },
+    );
+  }
+
   // Confirm order ownership & paid plan from Razorpay Orders API so a Pro order cannot unlock Business.
   let verifiedPlan = requestedPlan;
+  let verifiedAmountPaise = PLAN_SPECS[verifiedPlan].amountPaise;
   try {
     const orderRes = await fetch(
       `https://api.razorpay.com/v1/orders/${encodeURIComponent(orderId)}`,
@@ -132,7 +147,14 @@ export async function POST(request: Request) {
     const orderUserId = orderData.notes?.user_id;
     const orderPlan = orderData.notes?.plan;
 
-    if (orderUserId && orderUserId !== user.id) {
+    if (orderData.status !== "paid") {
+      return NextResponse.json(
+        { error: "Razorpay order has not been paid." },
+        { status: 400 },
+      );
+    }
+
+    if (!orderUserId || orderUserId !== user.id) {
       return NextResponse.json(
         { error: "Order does not belong to the signed-in account." },
         { status: 403 },
@@ -145,7 +167,7 @@ export async function POST(request: Request) {
 
     const expectedAmount = PLAN_SPECS[verifiedPlan].amountPaise;
     if (
-      typeof orderData.amount === "number" &&
+      typeof orderData.amount !== "number" ||
       orderData.amount < expectedAmount
     ) {
       return NextResponse.json(
@@ -153,6 +175,7 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     }
+    verifiedAmountPaise = orderData.amount;
   } catch {
     return NextResponse.json(
       { error: "Unable to confirm Razorpay order with Razorpay API." },
@@ -160,20 +183,46 @@ export async function POST(request: Request) {
     );
   }
 
-  const { planExpiresAt, error: upgradeError } = await applyVerifiedPlanUpgrade(
-    supabase,
-    user.id,
-    {
+  // Atomically record payment/order ID before applying plan upgrade to prevent replay attacks.
+  const { error: paymentInsertError } = await (
+    admin as unknown as SupabaseClient
+  )
+    .from("billing_payments")
+    .insert({
+      razorpay_payment_id: paymentId,
+      razorpay_order_id: orderId,
+      user_id: user.id,
       plan: verifiedPlan,
-      orderId,
-      paymentId,
-    },
-  );
+      amount_paise: verifiedAmountPaise,
+    });
+
+  if (paymentInsertError) {
+    if (paymentInsertError.code === "23505") {
+      return NextResponse.json(
+        { error: "This payment or order has already been redeemed." },
+        { status: 409 },
+      );
+    }
+    return NextResponse.json(
+      { error: "Failed to record verified payment." },
+      { status: 500 },
+    );
+  }
+
+  const {
+    planExpiresAt,
+    error: upgradeError,
+    status: upgradeStatus,
+  } = await applyVerifiedPlanUpgrade(supabase, user.id, {
+    plan: verifiedPlan,
+    orderId,
+    paymentId,
+  });
 
   if (upgradeError) {
     return NextResponse.json(
       { error: `Payment verified, but failed to update plan: ${upgradeError}` },
-      { status: 500 },
+      { status: upgradeStatus ?? 500 },
     );
   }
 

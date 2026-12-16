@@ -10,6 +10,7 @@ import {
   type FormEvent,
 } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Camera,
@@ -378,6 +379,7 @@ export function WorkerScanClient({
   supabaseConfigured,
   initialPinLock = { required: false, unlocked: true, staffName: null },
 }: WorkerScanClientProps) {
+  const router = useRouter();
   const localRecord = useSyncExternalStore(
     subscribeNoop,
     () => (initialRecord ? null : getLocalQrRecord(routeId)),
@@ -519,6 +521,7 @@ export function WorkerScanClient({
     }
   }
   const translationRequestBody = JSON.stringify({
+    qrCodeId: record.id,
     targetLang: lang,
     title: record.title,
     items: translationSourceItems.slice(0, 40),
@@ -690,6 +693,7 @@ export function WorkerScanClient({
       setIsPinUnlocked(true);
       setPinDigits("");
       setPinError(null);
+      router.refresh();
     } catch {
       setPinDigits("");
       setPinError(t.invalidPinError);
@@ -1747,6 +1751,18 @@ export function WorkerScanClient({
                         <span>{t.faulty}</span>
                       </button>
                     </div>
+                  </div>
+
+                  <div className="rounded-lg border border-border bg-canvas px-3 py-2 text-xs leading-relaxed text-ink-muted">
+                    Submitting this inspection records your name, device GPS
+                    coordinates, camera photo proof, and digital signature for
+                    workplace safety &amp; audit logs.{" "}
+                    <Link
+                      href="/privacy"
+                      className="font-medium text-ink underline hover:text-utility-blue"
+                    >
+                      Privacy Policy
+                    </Link>
                   </div>
 
                   <div>

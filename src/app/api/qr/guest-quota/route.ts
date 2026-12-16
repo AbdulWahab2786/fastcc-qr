@@ -10,10 +10,19 @@ const IP_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const ipGuestCounts = new Map<string, { count: number; updatedAt: number }>();
 
 function getSigningSecret(): string {
+  const configured =
+    process.env.GUEST_QUOTA_SECRET?.trim() ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (configured) {
+    return configured;
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "GUEST_QUOTA_SECRET or SUPABASE_SERVICE_ROLE_KEY must be set in production.",
+    );
+  }
   return (
-    process.env.GUEST_QUOTA_SECRET ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
     "fastcc-guest-quota-dev-secret"
   );
 }

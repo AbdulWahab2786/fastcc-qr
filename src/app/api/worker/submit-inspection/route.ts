@@ -11,6 +11,35 @@ import {
 import type { EquipmentStatus, InspectionStatus, Json } from "@/types/database";
 
 const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/i;
+const INSPECTION_PHOTOS_PATH_PREFIX =
+  "/storage/v1/object/public/inspection-photos/";
+
+function sanitizeInspectionPhotoUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const supabaseBaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(
+    /\/+$/,
+    "",
+  );
+  if (!supabaseBaseUrl) return null;
+
+  try {
+    const parsed = new URL(trimmed);
+    const expectedOrigin = new URL(supabaseBaseUrl).origin;
+    if (
+      parsed.protocol !== "https:" ||
+      parsed.origin !== expectedOrigin ||
+      !parsed.pathname.startsWith(INSPECTION_PHOTOS_PATH_PREFIX)
+    ) {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
 
 interface SubmitInspectionBody {
   qrCodeId?: unknown;
@@ -78,10 +107,7 @@ export async function POST(request: Request) {
     typeof body.notes === "string" && body.notes.trim()
       ? body.notes.trim().slice(0, 2000)
       : null;
-  const photoUrl =
-    typeof body.photoUrl === "string" && /^https?:\/\//i.test(body.photoUrl.trim())
-      ? body.photoUrl.trim()
-      : null;
+  const photoUrl = sanitizeInspectionPhotoUrl(body.photoUrl);
   const photoHash =
     typeof body.photoHash === "string" &&
     SHA256_HEX_PATTERN.test(body.photoHash.trim())

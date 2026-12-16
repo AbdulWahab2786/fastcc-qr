@@ -14,11 +14,18 @@ export interface WorkerStaffGrant {
 type WorkerSessionMap = Record<string, WorkerStaffGrant>;
 
 function getSessionSecret(): string {
-  return (
+  const configured =
     process.env.WORKER_SESSION_SECRET?.trim() ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
-    "fastcc-worker-session-dev-secret"
-  );
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (configured) {
+    return configured;
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "WORKER_SESSION_SECRET or SUPABASE_SERVICE_ROLE_KEY must be set in production.",
+    );
+  }
+  return "fastcc-worker-session-dev-secret";
 }
 
 /** Hashes a 4-digit staff PIN with a random 16-byte salt using scrypt. */

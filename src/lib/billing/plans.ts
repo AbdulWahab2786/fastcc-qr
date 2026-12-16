@@ -106,46 +106,42 @@ export async function incrementUserAiSopsUsed(
  * Upgrades the authenticated user's plan after Razorpay signature verification.
  */
 export async function applyVerifiedPlanUpgrade(
-  supabase: SupabaseClient<Database>,
+  _supabase: SupabaseClient<Database>,
   userId: string,
   params: {
     plan: PaidPlanTier;
     orderId: string;
     paymentId: string;
   },
-): Promise<{ planExpiresAt: string; error: string | null }> {
+): Promise<{ planExpiresAt: string; error: string | null; status?: number }> {
+  const admin = createAdminClient();
+  if (!admin) {
+    return {
+      planExpiresAt: "",
+      error: "Server billing configuration requires SUPABASE_SERVICE_ROLE_KEY.",
+      status: 503,
+    };
+  }
+
   const expiresAt = new Date(
     Date.now() + PLAN_DURATION_DAYS * 24 * 60 * 60 * 1000,
   ).toISOString();
 
-  const admin = createAdminClient();
-  if (admin) {
-    const { error } = await admin.from("user_plans").upsert(
-      {
-        user_id: userId,
-        plan: params.plan,
-        razorpay_order_id: params.orderId,
-        razorpay_payment_id: params.paymentId,
-        plan_expires_at: expiresAt,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "user_id" },
-    );
-    return {
-      planExpiresAt: expiresAt,
-      error: error ? error.message : null,
-    };
-  }
-
-  const { error } = await supabase.rpc("apply_verified_razorpay_plan", {
-    p_plan: params.plan,
-    p_order_id: params.orderId,
-    p_payment_id: params.paymentId,
-    p_expires_at: expiresAt,
-  });
+  const { error } = await admin.from("user_plans").upsert(
+    {
+      user_id: userId,
+      plan: params.plan,
+      razorpay_order_id: params.orderId,
+      razorpay_payment_id: params.paymentId,
+      plan_expires_at: expiresAt,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "user_id" },
+  );
 
   return {
     planExpiresAt: expiresAt,
     error: error ? error.message : null,
+    status: error ? 500 : undefined,
   };
 }

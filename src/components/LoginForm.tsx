@@ -522,6 +522,24 @@ export function LoginForm({
             </span>
           )}
         </button>
+
+        <p className="text-center text-[11px] leading-relaxed text-ink-muted">
+          By signing in or continuing, you agree to our{" "}
+          <Link
+            href="/terms"
+            className="font-medium text-utility-blue hover:underline"
+          >
+            Terms &amp; Conditions
+          </Link>{" "}
+          and{" "}
+          <Link
+            href="/privacy"
+            className="font-medium text-utility-blue hover:underline"
+          >
+            Privacy Policy
+          </Link>
+          .
+        </p>
       </form>
 
       <div className="mt-6 border-t border-border pt-4 text-center text-xs text-ink-muted">
