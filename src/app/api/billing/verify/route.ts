@@ -1,237 +1,130 @@
 import crypto from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { NextResponse } from "next/server";
 import { isPaidPlanTier, PLAN_SPECS } from "@/lib/billing/constants";
-import { applyVerifiedPlanUpgrade } from "@/lib/billing/plans";
-import {
-  buildRazorpayAuthHeader,
-  getRazorpayEnv,
-} from "@/lib/billing/razorpay";
+import { checkBillingVerifyRateLimit } from "@/lib/billing/rate-limit";
+import { buildRazorpayAuthHeader, getRazorpayEnv } from "@/lib/billing/razorpay";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasSupabaseEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 
-interface VerifyRequestBody {
-  razorpay_order_id?: unknown;
-  razorpay_payment_id?: unknown;
-  razorpay_signature?: unknown;
-  plan?: unknown;
+function failure(status: number, error: string) {
+  return Response.json({ error }, { status });
 }
 
-interface RazorpayOrderLookup {
-  id?: string;
-  amount?: number;
-  status?: string;
-  notes?: Record<string, string>;
-}
+async function verify(request: Request, recovery: boolean) {
+  const env = getRazorpayEnv();
+  if (!hasSupabaseEnv() || !env) return failure(503, "Verification temporarily unavailable.");
+  const client = await createClient();
+  const { data: { user }, error } = await client.auth.getUser();
+  if (error || !user) return failure(401, "Sign in with the account that made the purchase.");
 
-function timingSafeHexEqual(expected: string, received: string): boolean {
-  const expectedBuf = Buffer.from(expected, "utf8");
-  const receivedBuf = Buffer.from(received, "utf8");
-  if (expectedBuf.length !== receivedBuf.length) {
-    return false;
-  }
-  return crypto.timingSafeEqual(expectedBuf, receivedBuf);
-}
-
-export async function POST(request: Request) {
-  if (!hasSupabaseEnv()) {
-    return NextResponse.json(
-      { error: "Supabase authentication is not configured." },
-      { status: 503 },
-    );
+  const body = await request.json().catch(() => null);
+  const paymentId = body?.razorpay_payment_id;
+  if (typeof paymentId !== "string" || !/^pay_[A-Za-z0-9]{1,64}$/.test(paymentId)) {
+    return failure(400, "Enter the payment ID from your Razorpay receipt.");
   }
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
-    return NextResponse.json(
-      { error: "Sign in to verify your payment." },
-      { status: 401 },
-    );
-  }
-
-  const razorpayEnv = getRazorpayEnv();
-  if (!razorpayEnv) {
-    return NextResponse.json(
-      {
-        error:
-          "Razorpay billing is not configured yet. Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.",
-      },
-      { status: 503 },
-    );
-  }
-
-  let rawBody: VerifyRequestBody;
-  try {
-    rawBody = (await request.json()) as VerifyRequestBody;
-  } catch {
-    return NextResponse.json(
-      { error: "Invalid JSON request body." },
-      { status: 400 },
-    );
-  }
-
-  const orderId =
-    typeof rawBody.razorpay_order_id === "string"
-      ? rawBody.razorpay_order_id.trim()
-      : "";
-  const paymentId =
-    typeof rawBody.razorpay_payment_id === "string"
-      ? rawBody.razorpay_payment_id.trim()
-      : "";
-  const signature =
-    typeof rawBody.razorpay_signature === "string"
-      ? rawBody.razorpay_signature.trim()
-      : "";
-  const requestedPlan = rawBody.plan;
-
-  if (!orderId || !paymentId || !signature || !isPaidPlanTier(requestedPlan)) {
-    return NextResponse.json(
-      {
-        error:
-          "Missing or invalid razorpay_order_id, razorpay_payment_id, razorpay_signature, or plan.",
-      },
-      { status: 400 },
-    );
-  }
-
-  const expectedSignature = crypto
-    .createHmac("sha256", razorpayEnv.keySecret)
-    .update(`${orderId}|${paymentId}`)
-    .digest("hex");
-
-  if (!timingSafeHexEqual(expectedSignature, signature)) {
-    return NextResponse.json(
-      { error: "Razorpay payment signature verification failed." },
-      { status: 400 },
-    );
+  if (!recovery) {
+    const { razorpay_order_id: orderId, razorpay_signature: signature, plan } = body;
+    if (typeof orderId !== "string" || !/^order_[A-Za-z0-9]{1,64}$/.test(orderId)
+        || typeof signature !== "string" || !/^[a-f0-9]{64}$/.test(signature)
+        || !isPaidPlanTier(plan)) return failure(400, "Invalid checkout details.");
+    const expected = crypto.createHmac("sha256", env.keySecret)
+      .update(orderId + "|" + paymentId).digest();
+    if (!crypto.timingSafeEqual(expected, Buffer.from(signature, "hex"))) {
+      return failure(400, "Could not confirm checkout signature.");
+    }
   }
 
   const admin = createAdminClient();
-  if (!admin) {
-    return NextResponse.json(
-      {
-        error:
-          "Server billing verification requires SUPABASE_SERVICE_ROLE_KEY.",
-      },
-      { status: 503 },
-    );
-  }
+  if (!admin) return failure(503, "Verification temporarily unavailable.");
 
-  // Confirm order ownership & paid plan from Razorpay Orders API so a Pro order cannot unlock Business.
-  let verifiedPlan = requestedPlan;
-  let verifiedAmountPaise = PLAN_SPECS[verifiedPlan].amountPaise;
+  // Rate limit payment lookup & recovery per purchasing account (10 req / 60s).
+  let rateAllowed = true;
+  let retryAfterSec = 60;
   try {
-    const orderRes = await fetch(
-      `https://api.razorpay.com/v1/orders/${encodeURIComponent(orderId)}`,
-      {
-        headers: {
-          Authorization: buildRazorpayAuthHeader(razorpayEnv),
-        },
-      },
-    );
-
-    if (!orderRes.ok) {
-      return NextResponse.json(
-        { error: "Could not verify Razorpay order details." },
-        { status: 502 },
-      );
-    }
-
-    const orderData = (await orderRes.json()) as RazorpayOrderLookup;
-    const orderUserId = orderData.notes?.user_id;
-    const orderPlan = orderData.notes?.plan;
-
-    if (orderData.status !== "paid") {
-      return NextResponse.json(
-        { error: "Razorpay order has not been paid." },
-        { status: 400 },
-      );
-    }
-
-    if (!orderUserId || orderUserId !== user.id) {
-      return NextResponse.json(
-        { error: "Order does not belong to the signed-in account." },
-        { status: 403 },
-      );
-    }
-
-    if (isPaidPlanTier(orderPlan)) {
-      verifiedPlan = orderPlan;
-    }
-
-    const expectedAmount = PLAN_SPECS[verifiedPlan].amountPaise;
-    if (
-      typeof orderData.amount !== "number" ||
-      orderData.amount < expectedAmount
-    ) {
-      return NextResponse.json(
-        { error: "Paid amount does not match the selected plan." },
-        { status: 400 },
-      );
-    }
-    verifiedAmountPaise = orderData.amount;
-  } catch {
-    return NextResponse.json(
-      { error: "Unable to confirm Razorpay order with Razorpay API." },
-      { status: 502 },
-    );
-  }
-
-  // Atomically record payment/order ID before applying plan upgrade to prevent replay attacks.
-  const { error: paymentInsertError } = await (
-    admin as unknown as SupabaseClient
-  )
-    .from("billing_payments")
-    .insert({
-      razorpay_payment_id: paymentId,
-      razorpay_order_id: orderId,
-      user_id: user.id,
-      plan: verifiedPlan,
-      amount_paise: verifiedAmountPaise,
+    const { data: rlRows, error: rlError } = await (
+      admin as unknown as SupabaseClient
+    ).rpc("check_billing_verify_rate_limit", {
+      p_user_id: user.id,
+      p_limit: 10,
+      p_window_seconds: 60,
     });
-
-  if (paymentInsertError) {
-    if (paymentInsertError.code === "23505") {
-      return NextResponse.json(
-        { error: "This payment or order has already been redeemed." },
-        { status: 409 },
-      );
+    const rl = Array.isArray(rlRows) ? rlRows[0] : rlRows;
+    if (!rlError && rl && typeof rl.allowed === "boolean") {
+      rateAllowed = rl.allowed;
+      if (!rateAllowed && typeof rl.reset_at === "string") {
+        retryAfterSec = Math.max(
+          1,
+          Math.ceil((Date.parse(rl.reset_at) - Date.now()) / 1000),
+        );
+      }
+    } else {
+      const fallback = checkBillingVerifyRateLimit(user.id);
+      rateAllowed = fallback.allowed;
+      retryAfterSec = fallback.retryAfterSec || 60;
     }
-    return NextResponse.json(
-      { error: "Failed to record verified payment." },
-      { status: 500 },
+  } catch {
+    const fallback = checkBillingVerifyRateLimit(user.id);
+    rateAllowed = fallback.allowed;
+    retryAfterSec = fallback.retryAfterSec || 60;
+  }
+  if (!rateAllowed) {
+    return Response.json(
+      { error: "Too many verification attempts. Please wait a minute and retry." },
+      { status: 429, headers: { "Retry-After": String(retryAfterSec) } },
     );
   }
 
-  const {
-    planExpiresAt,
-    error: upgradeError,
-    status: upgradeStatus,
-  } = await applyVerifiedPlanUpgrade(supabase, user.id, {
-    plan: verifiedPlan,
-    orderId,
-    paymentId,
-  });
+  const lookup = async (path: string) => {
+    const response = await fetch("https://api.razorpay.com/v1/" + path, {
+      headers: { Authorization: buildRazorpayAuthHeader(env) },
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error("Lookup unavailable");
+    return response.json();
+  };
 
-  if (upgradeError) {
-    return NextResponse.json(
-      { error: `Payment verified, but failed to update plan: ${upgradeError}` },
-      { status: upgradeStatus ?? 500 },
-    );
+  const mismatch = () => failure(409, "Payment could not be matched. Check your account and receipt or contact support.");
+  try {
+    // Recovery accepts only a locator. All evidence comes from authenticated provider reads.
+    const payment = await lookup("payments/" + paymentId);
+    const orderId = payment.order_id;
+    if (payment.id !== paymentId || typeof orderId !== "string" || !/^order_[A-Za-z0-9]{1,64}$/.test(orderId)
+        || (!recovery && orderId !== body.razorpay_order_id)) return mismatch();
+    const order = await lookup("orders/" + orderId);
+    const plan = order.notes?.plan;
+    if (order.id !== orderId || order.notes?.app !== "fastcc-qr" || order.notes?.user_id !== user.id
+        || !isPaidPlanTier(plan) || (!recovery && plan !== body.plan)
+        || order.amount !== PLAN_SPECS[plan].amountPaise || payment.amount !== order.amount
+        || order.currency !== "INR" || payment.currency !== "INR"
+        || !Number.isSafeInteger(payment.created_at) || payment.created_at <= 0) return mismatch();
+    if (order.status !== "paid" || order.amount_paid !== order.amount || order.amount_due !== 0
+        || payment.status !== "captured" || payment.captured !== true || payment.amount_refunded !== 0) {
+      return failure(409, "A full, unrefunded capture is not confirmed. Check payment status with support.");
+    }
+
+    const { data, error: rpcError } = await (admin as unknown as SupabaseClient)
+      .rpc("grant_captured_pass", {
+        p_user: user.id, p_payment: paymentId, p_order: orderId, p_plan: plan,
+        p_amount: payment.amount, p_currency: payment.currency, p_created: payment.created_at,
+      });
+    if (rpcError || !data) throw new Error("Grant not confirmed");
+    if (data.status === "expired") return failure(409, "This payment already funded a pass that has expired.");
+    if (!["active", "applied"].includes(data.status) || !data.expiresAt) {
+      return failure(409, "Payment confirmed. Contact support with your payment ID for reconciliation.");
+    }
+    return Response.json({ success: true, plan, planExpiresAt: data.expiresAt, status: data.status });
+  } catch {
+    return failure(503, "Verification pending. Retry with the same payment ID.");
   }
+}
 
-  return NextResponse.json(
-    {
-      success: true,
-      plan: verifiedPlan,
-      planExpiresAt,
-    },
-    { status: 200 },
-  );
+export function POST(request: Request) {
+  return verify(request, false);
+}
+
+export function PUT(request: Request) {
+  return verify(request, true);
 }

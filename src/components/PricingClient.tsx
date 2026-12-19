@@ -114,7 +114,7 @@ const TIERS: {
     tagline: "Zero-friction start for small workshops, kitchens, and pilot trials.",
     features: [
       `Up to ${FREE_QR_CAP} permanent QR codes (${FREE_AI_CAP} AI Agent batch / SOP trial)`,
-      "Live GPS photo watermark & automatic duplicate-photo flagging",
+      "Photo watermark where location is available & duplicate checks",
       "4-digit Staff PIN lock, digital signatures & 5-language view (EN, HI, TE, MR, TA)",
       "1-click industry templates & WhatsApp Faulty alerts",
       "Single-QR Studio print & Audit PDF preview (latest 5 logs, with watermark)",
@@ -128,7 +128,7 @@ const TIERS: {
     tagline: "For active SMB shop floors, cloud kitchens, and QA audit teams.",
     badge: "Most Popular",
     features: [
-      `Unlimited QR codes & scans (${PRO_AI_CAP} AI Agent / SOP runs per month)`,
+      `Unlimited QR codes & scans (${PRO_AI_CAP} AI Agent / SOP runs including prior usage)`,
       `AI QR Batch Agent (up to ${PLAN_SPECS.pro.aiAgentMaxBatchQrs} QRs/batch with per-QR SOP approval)`,
       "Unbranded A4 bulk sticker sheets, Full Audit PDFs & CSV export",
       "Native MCP Server, 5 scoped API keys & 5 real-time webhooks (60 req/min)",
@@ -169,17 +169,17 @@ const COMPARISON_MATRIX: {
   {
     feature: "AI QR Batch Agent (Clarify + Per-QR SOP Approval)",
     free: `Up to ${PLAN_SPECS.free.aiAgentMaxBatchQrs} QRs (${FREE_AI_CAP} trial)`,
-    pro: `Up to ${PLAN_SPECS.pro.aiAgentMaxBatchQrs} QRs / batch (${PRO_AI_CAP}/mo)`,
+    pro: `Up to ${PLAN_SPECS.pro.aiAgentMaxBatchQrs} QRs / batch (${PRO_AI_CAP} including prior usage)`,
     business: `Up to ${PLAN_SPECS.business.aiAgentMaxBatchQrs} QRs / batch (Unlimited)`,
   },
   {
     feature: "AI Video-to-SOP & Paper-to-Form",
     free: `${FREE_AI_CAP} trial`,
-    pro: `${PRO_AI_CAP} / month`,
+    pro: `${PRO_AI_CAP} including prior usage`,
     business: "Unlimited",
   },
   {
-    feature: "Anti-Fake Live Camera + GPS Watermark",
+    feature: "Camera request + optional GPS watermark",
     free: true,
     pro: true,
     business: true,
@@ -209,7 +209,7 @@ const COMPARISON_MATRIX: {
     business: "Unbranded (No watermark)",
   },
   {
-    feature: "FSSAI / ISO Audit PDF & CSV Export",
+    feature: "Inspection PDF & CSV export",
     free: "PDF only (Latest 5 logs, watermark)",
     pro: "Unbranded Full PDF + CSV",
     business: "Unbranded Full PDF + CSV",
@@ -275,19 +275,19 @@ const COMPETITOR_LINKS = [
     slug: "sopx",
     title: "FastCC QR vs. SOPX",
     summary:
-      "Skip $199/mo enterprise contracts. Get permanent shop-floor QRs, AI Video-to-SOP, and 5 Indian languages starting at ₹0.",
+      "SOPX Standard costs US$199/month billed annually. Enterprise uses custom pricing.",
   },
   {
     slug: "clappia",
     title: "FastCC QR vs. Clappia",
     summary:
-      "Zero ₹450–₹600/user/mo seat tax and no mandatory worker app installs. Works directly in any mobile browser.",
+      "Clappia supports guest submissions in a browser via Link Sharing, including QR links.",
   },
   {
     slug: "uniqode",
     title: "FastCC QR vs. Uniqode",
     summary:
-      "Purpose-built for frontline equipment checks, live GPS photo proof, and FSSAI/ISO audit PDFs—not marketing links.",
+      "Compare equipment checklists, photo attachments and inspection exports.",
   },
 ] as const;
 
@@ -295,22 +295,22 @@ const BUYER_FAQS = [
   {
     question: "Do workers need to download an app or log in?",
     answer:
-      "No. Frontline workers and contract staff simply scan the QR sticker with any phone camera or Google Lens. The SOP and inspection checklist open directly in the mobile browser with 48px+ tap targets and 1-tap switching across English, हिन्दी, తెలుగు, मराठी, and தமிழ்.",
+      "Workers can open the QR in a mobile browser. Protected workspaces may require a staff PIN.",
   },
   {
     question: "Can workers upload old photos from gallery?",
     answer:
-      "No. Inspection photo capture enforces live mobile camera capture (capture='environment') and automatically burns the live Date, Time, and GPS coordinates directly onto the photo before submission.",
+      "The browser may offer existing files even when the camera is requested. Duplicate checks can flag identical photos but cannot establish when a photo was taken.",
   },
   {
     question: "Is this valid for FSSAI / ISO audits?",
     answer:
-      "Yes. Every inspection logs timestamped checklist results, equipment status (OK / Maintenance / Faulty), live GPS-watermarked photo proof, and a worker digital signature. Managers export chronological Audit PDFs and CSV logs in 1 click (unbranded on Pro and Business).",
+      "Exports can help document inspections. Ask your auditor which records are required. Using the app does not guarantee compliance or certification.",
   },
   {
     question: "How fast can we roll out 50–100 machines across branches?",
     answer:
-      "In under 5 minutes using our AI QR Batch Agent (/agent)—just describe your machines, answer a few clarifying questions, approve QR 1, QR 2… SOPs, and download cut-ready A4 sticker sheets (8, 12, or 16 labels per page). You can also upload a spreadsheet via CSV Bulk Import.",
+      "Start with our AI QR Batch Agent (/agent)—just describe your machines, answer a few clarifying questions, approve QR 1, QR 2… SOPs, and download cut-ready A4 sticker sheets (8, 12, or 16 labels per page). You can also upload a spreadsheet via CSV Bulk Import.",
   },
 ] as const;
 
@@ -322,6 +322,35 @@ export function PricingClient({
   const router = useRouter();
   const [loadingPlan, setLoadingPlan] = useState<PaidPlanTier | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const [receipt, setReceipt] = useState("");
+  const [checking, setChecking] = useState(false);
+
+  async function verifyPayment(id: string, checkout?: RazorpaySuccessResponse & { plan: PaidPlanTier }) {
+    setReceipt(id);
+    setChecking(true);
+    setErrorMessage(null);
+    try {
+      const response = await fetch("/api/billing/verify", {
+        method: checkout ? "POST" : "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(checkout ?? { razorpay_payment_id: id }),
+      });
+      const body = await response.json();
+      if (!response.ok || !body.success) {
+        setErrorMessage(body.error || "Could not confirm your pass. Contact support with your payment ID.");
+        return;
+      }
+      if (body.status === "applied") trackEvent("payment_completed", { plan: body.plan });
+      router.push("/dashboard?upgraded=true");
+      router.refresh();
+    } catch {
+      setErrorMessage("Verification interrupted. Check this payment again with the same ID.");
+    } finally {
+      setLoadingPlan(null);
+      setChecking(false);
+    }
+  }
 
   async function handleUpgrade(plan: PaidPlanTier) {
     setErrorMessage(null);
@@ -385,46 +414,12 @@ export function PricingClient({
             setLoadingPlan(null);
           },
         },
-        handler: async (paymentResponse) => {
-          try {
-            const verifyRes = await fetch("/api/billing/verify", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                ...paymentResponse,
-                plan,
-              }),
-            });
-
-            const verifyBody = (await verifyRes.json()) as {
-              success?: boolean;
-              error?: string;
-            };
-
-            if (!verifyRes.ok || !verifyBody.success) {
-              setErrorMessage(
-                verifyBody.error ||
-                  "Payment captured, but plan verification failed. Contact support.",
-              );
-              setLoadingPlan(null);
-              return;
-            }
-
-            trackEvent("payment_completed", { plan });
-            router.push("/dashboard?upgraded=true");
-            router.refresh();
-          } catch {
-            setErrorMessage(
-              "Network error while verifying Razorpay payment. Please refresh your dashboard.",
-            );
-            setLoadingPlan(null);
-          }
-        },
+        handler: (payment) => verifyPayment(payment.razorpay_payment_id, { ...payment, plan }),
       });
 
       rzp.on("payment.failed", (evt) => {
         setErrorMessage(
-          evt.error?.description || "Razorpay payment failed. Please try again.",
+          evt.error?.description || "Check your payment status before trying again.",
         );
         setLoadingPlan(null);
       });
@@ -443,18 +438,35 @@ export function PricingClient({
         <div className="mx-auto max-w-2xl text-center">
         <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1 font-mono text-xs font-medium text-ink-muted">
           <Sparkles className="h-3.5 w-3.5 text-action-green" />
-          TRANSPARENT INR PRICING • NO PER-USER WORKER TAX
+          INR PRICING • NO PER-WORKER FEE
         </span>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
           Industrial QR SOP &amp; Audit Inspection Plans
         </h1>
         <p className="mt-2 text-sm text-ink-muted sm:text-base">
-          Unlimited frontline workers on every plan with zero app install or
-          login. Upgrade when your operations need unbranded A4 stickers, Audit
+          Workers scan in their browser. Staff PINs may be required. Upgrade when your operations need unbranded A4 stickers, Audit
           PDFs, and multi-site scale.
         </p>
       </div>
 
+      {isAuthenticated && (
+        <form className="mx-auto mt-6 max-w-3xl rounded-lg border border-border p-4 text-sm"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!checking && receipt.trim()) void verifyPayment(receipt.trim());
+          }}>
+          <p>Already paid? Do not pay again. Check your Razorpay receipt here to recover access without another charge. Keep the payment ID if you leave this page.</p>
+          <label className="mt-2 block">Razorpay payment ID
+            <input className="mx-2 rounded border border-border p-2" placeholder="pay_..."
+              value={receipt} disabled={checking || loadingPlan !== null} autoComplete="off"
+              onChange={(event) => { setReceipt(event.target.value); setErrorMessage(null); }} />
+          </label>
+          <button type="submit" className="mt-2 font-semibold text-action-green disabled:opacity-50"
+            disabled={checking || loadingPlan !== null || !receipt.trim()}>
+            {checking ? "Checking payment..." : "Check and restore access"}
+          </button>
+        </form>
+      )}
       {errorMessage ? (
         <div
           role="alert"
@@ -543,7 +555,7 @@ export function PricingClient({
                 ) : (
                   <button
                     type="button"
-                    disabled={loadingPlan !== null || isCurrent}
+                    disabled={checking || Boolean(receipt.trim()) || loadingPlan !== null || isCurrent || (currentPlan === "business" && tier.id === "pro")}
                     onClick={() => handleUpgrade(tier.id as PaidPlanTier)}
                     className={`inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-opacity disabled:cursor-not-allowed disabled:opacity-60 ${
                       isPopular
@@ -586,8 +598,7 @@ export function PricingClient({
           </span>
         </div>
         <p>
-          Listed INR prices include applicable Indian taxes (B2B GST invoices
-          available on request). By upgrading, you agree to our{" "}
+          Upgrading from Pro to Business starts a new 30-day pass and replaces remaining Pro time. By upgrading, you agree to our{" "}
           <Link
             href="/terms"
             className="font-medium text-utility-blue hover:underline"
@@ -694,7 +705,7 @@ export function PricingClient({
               id="competitor-compare-heading"
               className="mt-1 text-xl font-semibold tracking-tight text-ink"
             >
-              Built for Indian SMBs—Without Enterprise Seat Taxes
+              Compare shop-floor features and pricing
             </h2>
           </div>
           <span className="font-mono text-xs text-ink-muted">
