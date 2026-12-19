@@ -1,7 +1,12 @@
 import type { Json } from "@/types/database";
 import type { QrCodeRow } from "@/types/qr";
 
-export type InspectionSchedule = "none" | "daily" | "weekly" | "monthly";
+export type InspectionSchedule =
+  | "none"
+  | "every_2h"
+  | "daily"
+  | "weekly"
+  | "monthly";
 
 export interface InspectionScheduleOption {
   value: InspectionSchedule;
@@ -11,6 +16,7 @@ export interface InspectionScheduleOption {
 
 export const INSPECTION_SCHEDULE_OPTIONS: readonly InspectionScheduleOption[] = [
   { value: "none", label: "None", shortLabel: "None" },
+  { value: "every_2h", label: "Every 2 Hours (IPQC)", shortLabel: "Every 2h" },
   { value: "daily", label: "Daily (Every 24h)", shortLabel: "Daily" },
   { value: "weekly", label: "Weekly (Every 7d)", shortLabel: "Weekly" },
   { value: "monthly", label: "Monthly (Every 30d)", shortLabel: "Monthly" },
@@ -24,6 +30,7 @@ const SCHEDULE_THRESHOLDS_MS: Record<
   Exclude<InspectionSchedule, "none">,
   number
 > = {
+  every_2h: 2 * HOUR_MS,
   daily: DAY_MS,
   weekly: 7 * DAY_MS,
   monthly: 30 * DAY_MS,
@@ -31,6 +38,7 @@ const SCHEDULE_THRESHOLDS_MS: Record<
 
 const SCHEDULE_SHORT_LABELS: Record<InspectionSchedule, string> = {
   none: "None",
+  every_2h: "Every 2h",
   daily: "Daily",
   weekly: "Weekly",
   monthly: "Monthly",
@@ -39,6 +47,7 @@ const SCHEDULE_SHORT_LABELS: Record<InspectionSchedule, string> = {
 export interface ScheduleStatus {
   schedule: InspectionSchedule;
   isOverdue: boolean;
+  isPaused?: boolean;
   label: string;
   scheduleLabel: string;
 }
@@ -52,6 +61,7 @@ function isJsonObject(
 /** Normalizes any unknown input to a valid `InspectionSchedule` value. */
 export function normalizeInspectionSchedule(value: unknown): InspectionSchedule {
   if (
+    value === "every_2h" ||
     value === "daily" ||
     value === "weekly" ||
     value === "monthly" ||
@@ -68,6 +78,14 @@ export function getQrSchedule(
 ): InspectionSchedule {
   if (!isJsonObject(qr.config_json)) return "none";
   return normalizeInspectionSchedule(qr.config_json.inspection_schedule);
+}
+
+/** Safely reads `config_json.production_paused`, defaulting to `false`. */
+export function isProductionPaused(
+  qr: Pick<QrCodeRow, "config_json">,
+): boolean {
+  if (!isJsonObject(qr.config_json)) return false;
+  return qr.config_json.production_paused === true;
 }
 
 function formatOverdueDuration(overdueMs: number): string {
@@ -108,12 +126,24 @@ export function getScheduleStatus(
 ): ScheduleStatus {
   const schedule = getQrSchedule(qr);
   const scheduleLabel = SCHEDULE_SHORT_LABELS[schedule];
+  const paused = isProductionPaused(qr);
 
   if (schedule === "none") {
     return {
       schedule: "none",
       isOverdue: false,
+      isPaused: false,
       label: "No schedule",
+      scheduleLabel,
+    };
+  }
+
+  if (paused) {
+    return {
+      schedule,
+      isOverdue: false,
+      isPaused: true,
+      label: "Paused",
       scheduleLabel,
     };
   }
@@ -135,6 +165,7 @@ export function getScheduleStatus(
   return {
     schedule,
     isOverdue,
+    isPaused: false,
     label: isOverdue
       ? formatOverdueDuration(elapsedMs - thresholdMs)
       : formatRemainingDuration(thresholdMs - elapsedMs),

@@ -117,3 +117,30 @@ Permanent engineering record of production milestones, feature advancements, dat
   - [x] `npx tsc --noEmit` (exit 0)
   - [x] `npm run lint`
   - [x] `npm run build -- --webpack` (exit 0)
+
+---
+
+## Phase D: Injection Moulding IPQC
+
+### [TASK-06A] — IPQC Sprint 1: Additive DB Schema, 2-Hourly Schedule + Production Pause Toggle, and IPQC Product Master Setup
+- **Date**: 2026-12-19
+- **Commit Hash**: `pending`
+- **Files Modified / Created**:
+  - `supabase/migrations/010_ipqc_moulding_inspection.sql` (numbered `010` after existing `009_security_hardening.sql`)
+  - `src/types/database.ts`, `src/types/qr.ts`, `src/lib/qr-utils.ts`
+  - `src/lib/inspection-schedule.ts`, `src/lib/mcp/server.ts`, `src/components/WorkerScanClient.tsx`
+  - `src/lib/ipqc-schema.ts`, `src/lib/industry-templates.ts`
+  - `src/components/HomeWorkbench.tsx`, `src/components/StudioClient.tsx`, `src/components/DashboardClient.tsx`
+  - `src/components/CookieConsentBanner.tsx` (SSR hydration lint fix via `useSyncExternalStore`)
+  - `scripts/eval-ipqc-sprint1.ts`, `scripts/run-ipqc-sprint1-evals.mjs`
+- **DB Migrations**: `supabase/migrations/010_ipqc_moulding_inspection.sql` (nullable `report_no`, `batch_lot_no`, `disposition`, `ipqc_payload`, `approved_by_name`, `approved_signature_data`, `approved_at` on `public.inspection_logs`, `(qr_code_id, batch_lot_no)` & `(qr_code_id, created_at desc)` indexes, and owner-only `UPDATE` RLS policy on `public.inspection_logs`).
+- **Regression Risk Areas**:
+  - **Legacy QR Flows & RLS**: All new `inspection_logs` columns are nullable and IPQC UI activates strictly when `config_json.qc_mode === 'ipqc'`; existing `INSERT`/`SELECT`/`DELETE` RLS on `inspection_logs` and all standard/URL/SOP/Video-SOP/Paper-Form flows remain untouched.
+  - **2-Hourly Overdue Alerts on Idle Moulds**: `config_json.production_paused = true` short-circuits `getScheduleStatus` to `{ isOverdue: false, isPaused: true, label: 'Paused' }`, preventing false overdue alerts in Dashboard and Agent Ops health summaries.
+  - **Master Sample Photo Storage**: Uploaded under `${short_code}/master-sample-...` inside the existing `inspection-photos` bucket (5 MiB limit, JPEG/PNG/WebP), ensuring automatic cleanup on account deletion in `/api/account`.
+- **Verification Checklist**:
+  - [x] `node scripts/run-ipqc-sprint1-evals.mjs` (6/6 passed)
+  - [x] `node scripts/run-agent-ops-evals.mjs` (5/5 passed)
+  - [x] `npx tsc --noEmit` (exit 0)
+  - [x] `npm run lint` (0 errors)
+  - [x] `npx next build --webpack` (exit 0)

@@ -67,17 +67,22 @@ export function CookiePreferencesButton() {
   );
 }
 
+const subscribeNoop = () => () => {};
+
 export function CookieConsentBanner() {
   const storedConsent = useSyncExternalStore(
     subscribeCookieConsent,
     getStoredCookieConsent,
     () => null,
   );
-  const [isHydrated, setIsHydrated] = useState(false);
+  const isHydrated = useSyncExternalStore(
+    subscribeNoop,
+    () => true,
+    () => false,
+  );
   const [isReopened, setIsReopened] = useState(false);
 
   useEffect(() => {
-    setIsHydrated(true);
     const onOpen = () => setIsReopened(true);
     window.addEventListener(OPEN_PREFERENCES_EVENT, onOpen);
     return () => {

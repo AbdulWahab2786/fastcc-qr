@@ -138,7 +138,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
         folder: { type: "string", maxLength: 80 },
         inspection_schedule: {
           type: "string",
-          enum: ["none", "daily", "weekly", "monthly"],
+          enum: ["none", "every_2h", "daily", "weekly", "monthly"],
         },
         manager_whatsapp: { type: "string", maxLength: 32 },
         steps: {

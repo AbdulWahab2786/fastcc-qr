@@ -33,10 +33,14 @@ import {
   Lock,
   MessageCircle,
   Palette,
+  Pause,
+  Play,
   Plus,
   Printer,
   Save,
+  ShieldCheck,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import { QrCodePreview } from "@/components/QrCodePreview";
@@ -58,9 +62,18 @@ import { canExportCsv, isPaidPlan } from "@/lib/billing/constants";
 import {
   getQrSchedule,
   INSPECTION_SCHEDULE_OPTIONS,
+  isProductionPaused,
   normalizeInspectionSchedule,
   type InspectionSchedule,
 } from "@/lib/inspection-schedule";
+import {
+  DEFAULT_VISUAL_DEFECTS,
+  extractIpqcConfig,
+  isIpqcConfig,
+  type IpqcDimensionSpec,
+  type IpqcFitmentSpec,
+  type IpqcProductSpecs,
+} from "@/lib/ipqc-schema";
 import {
   downloadStickerPng,
   downloadStickerSvg,
@@ -165,6 +178,8 @@ const STUDIO_TABS: readonly {
 const subscribeNoop = () => () => {};
 const EMPTY_INSPECTION_LOGS: InspectionLogRow[] = [];
 const EMPTY_SOP_STEPS: SopStepRow[] = [];
+const EMPTY_IPQC_DIMENSIONS: IpqcDimensionSpec[] = [];
+const EMPTY_IPQC_FITMENTS: IpqcFitmentSpec[] = [];
 
 function isConfigObject(
   value: unknown,
@@ -371,6 +386,84 @@ function normalizeDestinationUrl(raw: string): string {
   return `https://${trimmed}`;
 }
 
+function prepareMasterSampleImage(
+  file: File,
+): Promise<{ blob: Blob; ext: string; mime: string } | null> {
+  return new Promise((resolve) => {
+    if (!file.type.startsWith("image/")) {
+      resolve(null);
+      return;
+    }
+    const allowedDirect =
+      file.type === "image/jpeg" ||
+      file.type === "image/png" ||
+      file.type === "image/webp";
+    if (allowedDirect && file.size <= 1_800_000) {
+      const ext =
+        file.type === "image/png"
+          ? "png"
+          : file.type === "image/webp"
+            ? "webp"
+            : "jpg";
+      resolve({ blob: file, ext, mime: file.type });
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onerror = () => resolve(null);
+    reader.onload = () => {
+      if (typeof reader.result !== "string") {
+        resolve(null);
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => resolve(null);
+      img.onload = () => {
+        const maxSide = 1440;
+        const scale = Math.min(
+          1,
+          maxSide / Math.max(1, img.naturalWidth, img.naturalHeight),
+        );
+        const w = Math.max(1, Math.round(img.naturalWidth * scale));
+        const h = Math.max(1, Math.round(img.naturalHeight * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) {
+              resolve(null);
+              return;
+            }
+            resolve({ blob, ext: "jpg", mime: "image/jpeg" });
+          },
+          "image/jpeg",
+          0.86,
+        );
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function blobToDataUrl(blob: Blob): Promise<string | null> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onerror = () => resolve(null);
+    reader.onload = () => {
+      resolve(typeof reader.result === "string" ? reader.result : null);
+    };
+    reader.readAsDataURL(blob);
+  });
+}
+
 export function StudioClient({
   routeId,
   initialRecord,
@@ -435,6 +528,8 @@ export function StudioClient({
   const isUrlQr =
     record.type === "url" ||
     (record.type === "standard" && record.category === "url");
+  const isIpqcQr = isIpqcConfig(record.config_json);
+  const isPaused = isProductionPaused(record);
 
   const [activeTab, setActiveTab] = useState<StudioTab>("sop");
   const [preset, setPreset] = useState<StudioLayoutPreset>("equipment-plate");
@@ -458,6 +553,19 @@ export function StudioClient({
   const [paperFieldsOverride, setPaperFieldsOverride] = useState<
     EditablePaperField[] | null
   >(null);
+  const [ipqcSpecsOverride, setIpqcSpecsOverride] =
+    useState<IpqcProductSpecs | null>(null);
+  const [ipqcDimensionsOverride, setIpqcDimensionsOverride] = useState<
+    IpqcDimensionSpec[] | null
+  >(null);
+  const [ipqcFitmentsOverride, setIpqcFitmentsOverride] = useState<
+    IpqcFitmentSpec[] | null
+  >(null);
+  const [uploadingMasterSample, setUploadingMasterSample] = useState(false);
+  const [masterSampleError, setMasterSampleError] = useState<string | null>(
+    null,
+  );
+  const [savingPause, setSavingPause] = useState(false);
 
   // Editable Folder, Schedule & Alert fields
   const [folderOverride, setFolderOverride] = useState<string | null>(null);
@@ -493,6 +601,10 @@ export function StudioClient({
     () => extractPaperFields(record.config_json),
     [record.config_json],
   );
+  const initialIpqcConfig = useMemo(
+    () => (isIpqcQr ? extractIpqcConfig(record.config_json) : null),
+    [isIpqcQr, record.config_json],
+  );
   const initialFolder = getQrFolderRaw(record);
   const initialSchedule = getQrSchedule(record);
   const initialManagerWhatsapp = extractManagerWhatsapp(record.config_json);
@@ -508,6 +620,16 @@ export function StudioClient({
   const editableSteps = stepsOverride ?? initialEditableSteps;
   const editableChecklist = checklistOverride ?? initialChecklist;
   const editablePaperFields = paperFieldsOverride ?? initialPaperFields;
+  const ipqcSpecs =
+    ipqcSpecsOverride ?? initialIpqcConfig?.ipqc_specs ?? null;
+  const ipqcDimensions =
+    ipqcDimensionsOverride ??
+    initialIpqcConfig?.ipqc_dimensions ??
+    EMPTY_IPQC_DIMENSIONS;
+  const ipqcFitments =
+    ipqcFitmentsOverride ??
+    initialIpqcConfig?.ipqc_fitments ??
+    EMPTY_IPQC_FITMENTS;
   const folderValue = folderOverride ?? initialFolder;
   const inspectionSchedule = scheduleOverride ?? initialSchedule;
   const managerWhatsapp = managerWhatsappOverride ?? initialManagerWhatsapp;
@@ -615,6 +737,26 @@ export function StudioClient({
       if (logoMode !== initialLogoMode) return true;
       if (customLogoDataUrl !== initialCustomLogoDataUrl) return true;
     }
+    if (isIpqcQr && initialIpqcConfig && ipqcSpecs) {
+      if (
+        JSON.stringify(ipqcSpecs) !==
+        JSON.stringify(initialIpqcConfig.ipqc_specs)
+      ) {
+        return true;
+      }
+      if (
+        JSON.stringify(ipqcDimensions) !==
+        JSON.stringify(initialIpqcConfig.ipqc_dimensions)
+      ) {
+        return true;
+      }
+      if (
+        JSON.stringify(ipqcFitments) !==
+        JSON.stringify(initialIpqcConfig.ipqc_fitments)
+      ) {
+        return true;
+      }
+    }
     return false;
   }, [
     headerTitle,
@@ -650,6 +792,11 @@ export function StudioClient({
     initialLogoMode,
     customLogoDataUrl,
     initialCustomLogoDataUrl,
+    isIpqcQr,
+    initialIpqcConfig,
+    ipqcSpecs,
+    ipqcDimensions,
+    ipqcFitments,
   ]);
 
   const allLocalLogs = useSyncExternalStore(
@@ -874,6 +1021,268 @@ export function StudioClient({
     });
   }
 
+  function updateIpqcSpecField(key: keyof IpqcProductSpecs, value: string) {
+    if (!initialIpqcConfig) return;
+    clearSaveNotices();
+    setIpqcSpecsOverride((prev) => ({
+      ...(prev ?? initialIpqcConfig.ipqc_specs),
+      [key]: value,
+    }));
+  }
+
+  function addIpqcDimension() {
+    if (!initialIpqcConfig) return;
+    clearSaveNotices();
+    setIpqcDimensionsOverride((prev) => [
+      ...(prev ?? initialIpqcConfig.ipqc_dimensions),
+      { drawing_ref: "", nominal_tol_mm: "", instrument_gauge_id: "" },
+    ]);
+  }
+
+  function updateIpqcDimension(
+    index: number,
+    patch: Partial<IpqcDimensionSpec>,
+  ) {
+    if (!initialIpqcConfig) return;
+    clearSaveNotices();
+    setIpqcDimensionsOverride((prev) => {
+      const current = prev ?? initialIpqcConfig.ipqc_dimensions;
+      return current.map((row, idx) =>
+        idx === index ? { ...row, ...patch } : row,
+      );
+    });
+  }
+
+  function removeIpqcDimension(index: number) {
+    if (!initialIpqcConfig) return;
+    clearSaveNotices();
+    setIpqcDimensionsOverride((prev) => {
+      const current = prev ?? initialIpqcConfig.ipqc_dimensions;
+      return current.filter((_, idx) => idx !== index);
+    });
+  }
+
+  function addIpqcFitment() {
+    if (!initialIpqcConfig) return;
+    clearSaveNotices();
+    setIpqcFitmentsOverride((prev) => [
+      ...(prev ?? initialIpqcConfig.ipqc_fitments),
+      { check_fixture_id: "", acceptance_criteria: "" },
+    ]);
+  }
+
+  function updateIpqcFitment(index: number, patch: Partial<IpqcFitmentSpec>) {
+    if (!initialIpqcConfig) return;
+    clearSaveNotices();
+    setIpqcFitmentsOverride((prev) => {
+      const current = prev ?? initialIpqcConfig.ipqc_fitments;
+      return current.map((row, idx) =>
+        idx === index ? { ...row, ...patch } : row,
+      );
+    });
+  }
+
+  function removeIpqcFitment(index: number) {
+    if (!initialIpqcConfig) return;
+    clearSaveNotices();
+    setIpqcFitmentsOverride((prev) => {
+      const current = prev ?? initialIpqcConfig.ipqc_fitments;
+      return current.filter((_, idx) => idx !== index);
+    });
+  }
+
+  async function persistMasterSamplePhotoUrl(nextPhotoUrl: string) {
+    const baseCfg: Record<string, Json | undefined> = isConfigObject(
+      record.config_json,
+    )
+      ? { ...record.config_json }
+      : {};
+    const existingSpecs = isConfigObject(baseCfg.ipqc_specs)
+      ? { ...baseCfg.ipqc_specs }
+      : { ...(initialIpqcConfig?.ipqc_specs ?? {}) };
+    existingSpecs.master_sample_photo_url = nextPhotoUrl;
+    baseCfg.qc_mode = "ipqc";
+    baseCfg.ipqc_specs = existingSpecs as unknown as Json;
+    const nextConfigJson = baseCfg as Json;
+
+    if (isOwner && supabaseConfigured) {
+      const supabase = createClient();
+      const { data: updatedQr, error } = await supabase
+        .from("qr_codes")
+        .update({ config_json: nextConfigJson })
+        .eq("id", record.id)
+        .select()
+        .single();
+      if (error) {
+        throw new Error(error.message);
+      }
+      if (updatedQr) {
+        saveLocalQrRecord(updatedQr);
+        setSavedRecordOverride(updatedQr);
+      }
+      router.refresh();
+    } else if (canPersistChanges) {
+      const updatedLocal: QrCodeRow = {
+        ...record,
+        config_json: nextConfigJson,
+        updated_at: new Date().toISOString(),
+      };
+      saveLocalQrRecord(updatedLocal);
+      setSavedRecordOverride(updatedLocal);
+    }
+
+    setIpqcSpecsOverride((prev) =>
+      prev ? { ...prev, master_sample_photo_url: nextPhotoUrl } : null,
+    );
+  }
+
+  async function handleMasterSampleUpload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !initialIpqcConfig) return;
+
+    setMasterSampleError(null);
+    clearSaveNotices();
+
+    if (!canPersistChanges) {
+      setMasterSampleError(
+        isAuthenticated
+          ? "Preview only — sign in as the QR owner to upload a Master Sample photo."
+          : "Demo preview — sign in and create your own IPQC QR to upload a Master Sample photo.",
+      );
+      return;
+    }
+
+    setUploadingMasterSample(true);
+    try {
+      const prepared = await prepareMasterSampleImage(file);
+      if (!prepared) {
+        setMasterSampleError("Please select a valid image file (JPG, PNG, or WebP).");
+        return;
+      }
+
+      if (isOwner && supabaseConfigured) {
+        const supabase = createClient();
+        const fileId =
+          typeof crypto !== "undefined" && crypto.randomUUID
+            ? crypto.randomUUID()
+            : `${Date.now()}`;
+        const storagePath = `${record.short_code}/master-sample-${Date.now()}-${fileId}.${prepared.ext}`;
+        const { error: uploadError } = await supabase.storage
+          .from("inspection-photos")
+          .upload(storagePath, prepared.blob, {
+            contentType: prepared.mime,
+            cacheControl: "3600",
+            upsert: false,
+          });
+        if (uploadError) {
+          setMasterSampleError(
+            uploadError.message || "Could not upload Master Sample photo.",
+          );
+          return;
+        }
+        const { data: publicUrlData } = supabase.storage
+          .from("inspection-photos")
+          .getPublicUrl(storagePath);
+        if (!publicUrlData.publicUrl) {
+          setMasterSampleError("Uploaded photo, but could not resolve public URL.");
+          return;
+        }
+        await persistMasterSamplePhotoUrl(publicUrlData.publicUrl);
+      } else {
+        const dataUrl = await blobToDataUrl(prepared.blob);
+        if (!dataUrl) {
+          setMasterSampleError("Could not read image preview.");
+          return;
+        }
+        await persistMasterSamplePhotoUrl(dataUrl);
+      }
+    } catch (err) {
+      setMasterSampleError(
+        err instanceof Error
+          ? err.message
+          : "Failed to save Master Sample photo.",
+      );
+    } finally {
+      setUploadingMasterSample(false);
+    }
+  }
+
+  async function handleRemoveMasterSamplePhoto() {
+    setMasterSampleError(null);
+    if (!canPersistChanges) return;
+    setUploadingMasterSample(true);
+    try {
+      await persistMasterSamplePhotoUrl("");
+    } catch (err) {
+      setMasterSampleError(
+        err instanceof Error
+          ? err.message
+          : "Failed to remove Master Sample photo.",
+      );
+    } finally {
+      setUploadingMasterSample(false);
+    }
+  }
+
+  async function handleToggleProductionPaused() {
+    clearSaveNotices();
+    if (!canPersistChanges) {
+      setSaveError(
+        isAuthenticated
+          ? "Preview only — sign in as the owner of this QR code to pause or resume."
+          : "Demo preview — sign in and create your own QR to pause or resume.",
+      );
+      return;
+    }
+
+    const nextPaused = !isPaused;
+    const nextConfigObj: Record<string, Json | undefined> = isConfigObject(
+      record.config_json,
+    )
+      ? { ...record.config_json }
+      : {};
+    if (nextPaused) {
+      nextConfigObj.production_paused = true;
+    } else {
+      delete nextConfigObj.production_paused;
+    }
+    const nextConfigJson = nextConfigObj as Json;
+
+    if (isOwner && supabaseConfigured) {
+      setSavingPause(true);
+      try {
+        const supabase = createClient();
+        const { data: updatedQr, error } = await supabase
+          .from("qr_codes")
+          .update({ config_json: nextConfigJson })
+          .eq("id", record.id)
+          .select()
+          .single();
+
+        if (error) {
+          setSaveError(error.message);
+          return;
+        }
+        if (updatedQr) {
+          saveLocalQrRecord(updatedQr);
+          setSavedRecordOverride(updatedQr);
+        }
+        router.refresh();
+      } finally {
+        setSavingPause(false);
+      }
+    } else {
+      const updatedLocal: QrCodeRow = {
+        ...record,
+        config_json: nextConfigJson,
+        updated_at: new Date().toISOString(),
+      };
+      saveLocalQrRecord(updatedLocal);
+      setSavedRecordOverride(updatedLocal);
+    }
+  }
+
   async function handleSaveAll() {
     clearSaveNotices();
 
@@ -990,6 +1399,36 @@ export function StudioClient({
             translations: labelChanged ? {} : field.translations,
           };
         }) as unknown as Json;
+      }
+
+      if (isIpqcQr && ipqcSpecs) {
+        baseConfig.qc_mode = "ipqc";
+        baseConfig.ipqc_specs = ipqcSpecs as unknown as Json;
+        baseConfig.ipqc_dimensions = ipqcDimensions
+          .map((row) => ({
+            drawing_ref: row.drawing_ref.trim(),
+            nominal_tol_mm: row.nominal_tol_mm.trim(),
+            instrument_gauge_id: row.instrument_gauge_id.trim(),
+          }))
+          .filter(
+            (row) =>
+              row.drawing_ref.length > 0 ||
+              row.nominal_tol_mm.length > 0 ||
+              row.instrument_gauge_id.length > 0,
+          ) as unknown as Json;
+        baseConfig.ipqc_fitments = ipqcFitments
+          .map((row) => ({
+            check_fixture_id: row.check_fixture_id.trim(),
+            acceptance_criteria: row.acceptance_criteria.trim(),
+          }))
+          .filter(
+            (row) =>
+              row.check_fixture_id.length > 0 ||
+              row.acceptance_criteria.length > 0,
+          ) as unknown as Json;
+        baseConfig.ipqc_visual_defects = (
+          initialIpqcConfig?.ipqc_visual_defects ?? [...DEFAULT_VISUAL_DEFECTS]
+        ) as unknown as Json;
       }
     }
 
@@ -1141,6 +1580,9 @@ export function StudioClient({
       setStepsOverride(null);
       setChecklistOverride(null);
       setPaperFieldsOverride(null);
+      setIpqcSpecsOverride(null);
+      setIpqcDimensionsOverride(null);
+      setIpqcFitmentsOverride(null);
       setFolderOverride(null);
       setScheduleOverride(null);
       setManagerWhatsappOverride(null);
@@ -1437,12 +1879,45 @@ export function StudioClient({
                 {activeFolderLabel}
               </span>
               {inspectionSchedule !== "none" ? (
-                <span className="inline-flex items-center gap-1 rounded border border-action-green/30 bg-action-green/10 px-2 py-0.5 font-mono text-[11px] font-medium text-action-green">
-                  <Clock className="h-3 w-3" />
-                  {INSPECTION_SCHEDULE_OPTIONS.find(
-                    (o) => o.value === inspectionSchedule,
-                  )?.shortLabel ?? inspectionSchedule}
-                </span>
+                <>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-[11px] font-medium ${
+                      isPaused
+                        ? "border-amber-500/35 bg-amber-500/10 text-amber-700"
+                        : "border-action-green/30 bg-action-green/10 text-action-green"
+                    }`}
+                  >
+                    <Clock className="h-3 w-3" />
+                    {INSPECTION_SCHEDULE_OPTIONS.find(
+                      (o) => o.value === inspectionSchedule,
+                    )?.shortLabel ?? inspectionSchedule}
+                    {isPaused ? " • Paused" : ""}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={savingPause}
+                    onClick={handleToggleProductionPaused}
+                    title={
+                      isPaused
+                        ? "Production paused — click to resume schedule alerts"
+                        : "Production running — click to pause schedule alerts"
+                    }
+                    className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                      isPaused
+                        ? "border-amber-500/40 bg-amber-500/10 text-amber-800 hover:bg-amber-500/15"
+                        : "border-border bg-surface text-ink hover:bg-canvas-muted"
+                    }`}
+                  >
+                    {savingPause ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : isPaused ? (
+                      <Play className="h-3 w-3 text-action-green" />
+                    ) : (
+                      <Pause className="h-3 w-3 text-amber-600" />
+                    )}
+                    {isPaused ? "Resume Run" : "Pause Run"}
+                  </button>
+                </>
               ) : null}
             </div>
             <p className="text-xs text-ink-muted">
@@ -1743,6 +2218,515 @@ export function StudioClient({
 
               {!isUrlQr ? (
                 <>
+                  {isIpqcQr && ipqcSpecs ? (
+                    <section className="rounded-xl border border-utility-blue/35 bg-surface p-5 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <ShieldCheck className="h-4 w-4 text-utility-blue" />
+                          <h2 className="text-sm font-semibold text-ink">
+                            IPQC Product Specs &amp; Master Sample
+                          </h2>
+                        </div>
+                        <span className="rounded border border-utility-blue/30 bg-utility-blue/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-utility-blue">
+                          Injection Moulding IPQC
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                          <label
+                            htmlFor="studio-ipqc-company"
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+                          >
+                            Company / Plant
+                          </label>
+                          <input
+                            id="studio-ipqc-company"
+                            type="text"
+                            value={ipqcSpecs.company_name}
+                            onChange={(e) =>
+                              updateIpqcSpecField("company_name", e.target.value)
+                            }
+                            placeholder="e.g., Apex Polymers Pvt. Ltd."
+                            className="mt-1 w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="studio-ipqc-part"
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+                          >
+                            Product Name / Part No.
+                          </label>
+                          <input
+                            id="studio-ipqc-part"
+                            type="text"
+                            value={ipqcSpecs.product_name_part_no}
+                            onChange={(e) =>
+                              updateIpqcSpecField(
+                                "product_name_part_no",
+                                e.target.value,
+                              )
+                            }
+                            className="mt-1 w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="studio-ipqc-material"
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+                          >
+                            Material Grade
+                          </label>
+                          <input
+                            id="studio-ipqc-material"
+                            type="text"
+                            value={ipqcSpecs.material_grade}
+                            onChange={(e) =>
+                              updateIpqcSpecField(
+                                "material_grade",
+                                e.target.value,
+                              )
+                            }
+                            className="mt-1 w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="studio-ipqc-colour"
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+                          >
+                            Colour / Masterbatch
+                          </label>
+                          <input
+                            id="studio-ipqc-colour"
+                            type="text"
+                            value={ipqcSpecs.colour_masterbatch}
+                            onChange={(e) =>
+                              updateIpqcSpecField(
+                                "colour_masterbatch",
+                                e.target.value,
+                              )
+                            }
+                            className="mt-1 w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="studio-ipqc-machine"
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+                          >
+                            Machine Type &amp; Tonnage
+                          </label>
+                          <input
+                            id="studio-ipqc-machine"
+                            type="text"
+                            value={ipqcSpecs.machine_type_tonnage}
+                            onChange={(e) =>
+                              updateIpqcSpecField(
+                                "machine_type_tonnage",
+                                e.target.value,
+                              )
+                            }
+                            className="mt-1 w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="studio-ipqc-mould"
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+                          >
+                            Machine / Mould No.
+                          </label>
+                          <input
+                            id="studio-ipqc-mould"
+                            type="text"
+                            value={ipqcSpecs.machine_mould_no}
+                            onChange={(e) =>
+                              updateIpqcSpecField(
+                                "machine_mould_no",
+                                e.target.value,
+                              )
+                            }
+                            className="mt-1 w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="studio-ipqc-weight"
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+                          >
+                            Std Weight (g)
+                          </label>
+                          <input
+                            id="studio-ipqc-weight"
+                            type="text"
+                            value={ipqcSpecs.std_weight_g}
+                            onChange={(e) =>
+                              updateIpqcSpecField("std_weight_g", e.target.value)
+                            }
+                            className="mt-1 w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="studio-ipqc-wt-tol"
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+                          >
+                            Weight Tolerance
+                          </label>
+                          <input
+                            id="studio-ipqc-wt-tol"
+                            type="text"
+                            value={ipqcSpecs.weight_tolerance}
+                            onChange={(e) =>
+                              updateIpqcSpecField(
+                                "weight_tolerance",
+                                e.target.value,
+                              )
+                            }
+                            className="mt-1 w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="studio-ipqc-cavities"
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+                          >
+                            Cavity Nos.
+                          </label>
+                          <input
+                            id="studio-ipqc-cavities"
+                            type="text"
+                            value={ipqcSpecs.cavity_nos}
+                            onChange={(e) =>
+                              updateIpqcSpecField("cavity_nos", e.target.value)
+                            }
+                            className="mt-1 w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="studio-ipqc-rev"
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+                          >
+                            Drawing Revision
+                          </label>
+                          <input
+                            id="studio-ipqc-rev"
+                            type="text"
+                            value={ipqcSpecs.drawing_revision}
+                            onChange={(e) =>
+                              updateIpqcSpecField(
+                                "drawing_revision",
+                                e.target.value,
+                              )
+                            }
+                            className="mt-1 w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="studio-ipqc-freq"
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+                          >
+                            Inspection Frequency
+                          </label>
+                          <input
+                            id="studio-ipqc-freq"
+                            type="text"
+                            value={ipqcSpecs.inspection_frequency}
+                            onChange={(e) =>
+                              updateIpqcSpecField(
+                                "inspection_frequency",
+                                e.target.value,
+                              )
+                            }
+                            className="mt-1 w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="studio-ipqc-sample-ref"
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+                          >
+                            Master Sample Ref ID
+                          </label>
+                          <input
+                            id="studio-ipqc-sample-ref"
+                            type="text"
+                            value={ipqcSpecs.master_sample_ref}
+                            onChange={(e) =>
+                              updateIpqcSpecField(
+                                "master_sample_ref",
+                                e.target.value,
+                              )
+                            }
+                            placeholder="e.g., GS-001"
+                            className="mt-1 w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Approved Master Sample Reference Photo */}
+                      <div className="rounded-lg border border-border bg-canvas p-3 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-semibold text-ink">
+                              Approved Master Sample Photo
+                            </p>
+                            <p className="text-[11px] text-ink-muted">
+                              Shown side-by-side to operators on{" "}
+                              <code className="font-mono">
+                                /q/{record.short_code}
+                              </code>{" "}
+                              as visual golden standard.
+                            </p>
+                          </div>
+                          <label className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-semibold text-ink transition-colors hover:bg-canvas-muted">
+                            {uploadingMasterSample ? (
+                              <>
+                                <Loader2 className="h-3.5 w-3.5 animate-spin text-utility-blue" />
+                                Uploading...
+                              </>
+                            ) : (
+                              <>
+                                <Upload className="h-3.5 w-3.5 text-utility-blue" />
+                                {ipqcSpecs.master_sample_photo_url
+                                  ? "Replace Photo"
+                                  : "Upload Photo"}
+                              </>
+                            )}
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp"
+                              disabled={uploadingMasterSample}
+                              onChange={handleMasterSampleUpload}
+                              className="sr-only"
+                            />
+                          </label>
+                        </div>
+
+                        {ipqcSpecs.master_sample_photo_url ? (
+                          <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface p-2">
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={ipqcSpecs.master_sample_photo_url}
+                                alt="Approved Master Sample"
+                                className="h-14 w-14 shrink-0 rounded-md border border-border object-cover"
+                              />
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-semibold text-ink">
+                                  Master Sample{" "}
+                                  {ipqcSpecs.master_sample_ref || "Reference"}
+                                </p>
+                                <p className="truncate font-mono text-[10px] text-action-green">
+                                  Stored &amp; linked to QR
+                                </p>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={uploadingMasterSample}
+                              onClick={handleRemoveMasterSamplePhoto}
+                              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-alert-red/30 px-2 py-1 text-[11px] font-medium text-alert-red hover:bg-alert-red/5 disabled:opacity-50"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              Remove
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="rounded-md border border-dashed border-border bg-surface px-3 py-2 text-[11px] text-ink-muted">
+                            No Master Sample photo uploaded yet (JPG / PNG / WebP).
+                          </p>
+                        )}
+
+                        {masterSampleError ? (
+                          <p className="text-xs text-alert-red">
+                            {masterSampleError}
+                          </p>
+                        ) : null}
+                      </div>
+
+                      {/* Dimensional Checkpoints */}
+                      <div className="space-y-2.5 border-t border-border pt-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <h3 className="text-xs font-semibold uppercase tracking-wide text-ink">
+                              Dimensional Checkpoints ({ipqcDimensions.length})
+                            </h3>
+                            <p className="text-[11px] text-ink-muted">
+                              Drawing refs, tolerances (mm), and gauge IDs.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={addIpqcDimension}
+                            className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-border bg-canvas px-2.5 text-xs font-semibold text-ink hover:bg-canvas-muted"
+                          >
+                            <Plus className="h-3.5 w-3.5 text-action-green" />
+                            Add Dim
+                          </button>
+                        </div>
+
+                        {ipqcDimensions.length === 0 ? (
+                          <p className="rounded-lg border border-dashed border-border bg-canvas p-3 text-center text-xs text-ink-muted">
+                            No dimensional checkpoints configured.
+                          </p>
+                        ) : (
+                          <div className="space-y-2">
+                            {ipqcDimensions.map((dim, idx) => (
+                              <div
+                                key={`dim-${idx}`}
+                                className="rounded-lg border border-border bg-canvas p-2.5 space-y-2"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-mono text-[10px] font-bold uppercase text-ink-muted">
+                                    Dim #{idx + 1}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeIpqcDimension(idx)}
+                                    aria-label={`Remove dimension ${idx + 1}`}
+                                    className="rounded p-1 text-alert-red hover:bg-alert-red/10"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                </div>
+                                <input
+                                  type="text"
+                                  value={dim.drawing_ref}
+                                  onChange={(e) =>
+                                    updateIpqcDimension(idx, {
+                                      drawing_ref: e.target.value,
+                                    })
+                                  }
+                                  placeholder="Drawing Ref (e.g., Dim A — Outer Dia)"
+                                  className="w-full rounded border border-border bg-surface px-2 py-1 text-xs text-ink outline-none focus:border-utility-blue"
+                                />
+                                <div className="grid grid-cols-2 gap-2">
+                                  <input
+                                    type="text"
+                                    value={dim.nominal_tol_mm}
+                                    onChange={(e) =>
+                                      updateIpqcDimension(idx, {
+                                        nominal_tol_mm: e.target.value,
+                                      })
+                                    }
+                                    placeholder="Nominal ± Tol (mm)"
+                                    className="w-full rounded border border-border bg-surface px-2 py-1 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={dim.instrument_gauge_id}
+                                    onChange={(e) =>
+                                      updateIpqcDimension(idx, {
+                                        instrument_gauge_id: e.target.value,
+                                      })
+                                    }
+                                    placeholder="Gauge ID (e.g., V-01)"
+                                    className="w-full rounded border border-border bg-surface px-2 py-1 text-xs text-ink outline-none focus:border-utility-blue"
+                                  />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Fitment / Functional Checkpoints */}
+                      <div className="space-y-2.5 border-t border-border pt-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <h3 className="text-xs font-semibold uppercase tracking-wide text-ink">
+                              Fitment / Gauge Checkpoints ({ipqcFitments.length})
+                            </h3>
+                            <p className="text-[11px] text-ink-muted">
+                              Fixtures and functional acceptance criteria.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={addIpqcFitment}
+                            className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-border bg-canvas px-2.5 text-xs font-semibold text-ink hover:bg-canvas-muted"
+                          >
+                            <Plus className="h-3.5 w-3.5 text-action-green" />
+                            Add Fitment
+                          </button>
+                        </div>
+
+                        {ipqcFitments.length === 0 ? (
+                          <p className="rounded-lg border border-dashed border-border bg-canvas p-3 text-center text-xs text-ink-muted">
+                            No fitment checkpoints configured.
+                          </p>
+                        ) : (
+                          <div className="space-y-2">
+                            {ipqcFitments.map((fit, idx) => (
+                              <div
+                                key={`fit-${idx}`}
+                                className="rounded-lg border border-border bg-canvas p-2.5 space-y-2"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-mono text-[10px] font-bold uppercase text-ink-muted">
+                                    Fitment #{idx + 1}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeIpqcFitment(idx)}
+                                    aria-label={`Remove fitment ${idx + 1}`}
+                                    className="rounded p-1 text-alert-red hover:bg-alert-red/10"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                </div>
+                                <input
+                                  type="text"
+                                  value={fit.check_fixture_id}
+                                  onChange={(e) =>
+                                    updateIpqcFitment(idx, {
+                                      check_fixture_id: e.target.value,
+                                    })
+                                  }
+                                  placeholder="Check / Fixture ID (e.g., Go/No-Go GF-01)"
+                                  className="w-full rounded border border-border bg-surface px-2 py-1 text-xs text-ink outline-none focus:border-utility-blue"
+                                />
+                                <input
+                                  type="text"
+                                  value={fit.acceptance_criteria}
+                                  onChange={(e) =>
+                                    updateIpqcFitment(idx, {
+                                      acceptance_criteria: e.target.value,
+                                    })
+                                  }
+                                  placeholder="Acceptance Criteria"
+                                  className="w-full rounded border border-border bg-surface px-2 py-1 text-xs text-ink outline-none focus:border-utility-blue"
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Standard Visual Defects Preview */}
+                      <div className="space-y-1.5 border-t border-border pt-3">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
+                          Active Visual Defects Checklist ({DEFAULT_VISUAL_DEFECTS.length})
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {DEFAULT_VISUAL_DEFECTS.map((defect) => (
+                            <span
+                              key={defect}
+                              className="rounded border border-border bg-canvas px-2 py-0.5 text-[11px] text-ink-muted"
+                            >
+                              {defect}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    </section>
+                  ) : null}
+
                   {/* SOP Steps Editor */}
                   <section className="rounded-xl border border-border bg-surface p-5 space-y-3.5">
                     <div className="flex items-center justify-between gap-2">
@@ -2346,6 +3330,40 @@ export function StudioClient({
                     <code className="font-mono">/q/{record.short_code}</code>.
                   </p>
                 </div>
+
+                {inspectionSchedule !== "none" ? (
+                  <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-canvas px-3 py-2.5">
+                    <div>
+                      <p className="text-xs font-semibold text-ink">
+                        Production Run Status
+                      </p>
+                      <p className="text-[11px] text-ink-muted">
+                        {isPaused
+                          ? "Paused — overdue schedule alerts are suppressed while idle."
+                          : "Running — overdue alerts trigger on schedule."}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savingPause}
+                      onClick={handleToggleProductionPaused}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                        isPaused
+                          ? "border-amber-500/40 bg-amber-500/10 text-amber-800 hover:bg-amber-500/15"
+                          : "border-action-green/35 bg-action-green/10 text-action-green hover:bg-action-green/15"
+                      }`}
+                    >
+                      {savingPause ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : isPaused ? (
+                        <Play className="h-3.5 w-3.5" />
+                      ) : (
+                        <Pause className="h-3.5 w-3.5" />
+                      )}
+                      {isPaused ? "Paused (Resume)" : "Running (Pause)"}
+                    </button>
+                  </div>
+                ) : null}
               </section>
 
               {/* Manager WhatsApp Faulty Alert Configuration */}

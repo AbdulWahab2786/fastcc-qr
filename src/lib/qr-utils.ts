@@ -371,6 +371,13 @@ export function getLocalInspectionLogs(qrCodeId?: string): InspectionLogRow[] {
             is_duplicate_photo: false,
             verified_staff_id: null,
             step_results: entry.step_results ?? [],
+            report_no: entry.report_no ?? null,
+            batch_lot_no: entry.batch_lot_no ?? null,
+            disposition: entry.disposition ?? null,
+            ipqc_payload: entry.ipqc_payload ?? null,
+            approved_by_name: entry.approved_by_name ?? null,
+            approved_signature_data: entry.approved_signature_data ?? null,
+            approved_at: entry.approved_at ?? null,
             created_at: entry.created_at,
           }))
         : EMPTY_LOGS;

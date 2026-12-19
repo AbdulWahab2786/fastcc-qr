@@ -21,6 +21,8 @@ import {
   Folder,
   Loader2,
   Lock,
+  Pause,
+  Play,
   Plus,
   Printer,
   QrCode,
@@ -61,7 +63,7 @@ import {
   INDUSTRY_TEMPLATES,
   type IndustryTemplate,
 } from "@/lib/industry-templates";
-import { getScheduleStatus } from "@/lib/inspection-schedule";
+import { getScheduleStatus, isProductionPaused } from "@/lib/inspection-schedule";
 import { createClient } from "@/lib/supabase/client";
 import {
   createGuestQrCode,
@@ -69,7 +71,7 @@ import {
   getQrScanUrl,
   UNASSIGNED_FOLDER,
 } from "@/lib/qr-utils";
-import type { EquipmentStatus, PlanTier } from "@/types/database";
+import type { EquipmentStatus, Json, PlanTier } from "@/types/database";
 import type { InspectionLogRow, QrCodeRow } from "@/types/qr";
 
 interface DashboardClientProps {
@@ -205,6 +207,7 @@ export function DashboardClient({
   const [logs, setLogs] = useState<InspectionLogRow[]>(initialLogs);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [togglingPauseId, setTogglingPauseId] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [csvUpgradePrompt, setCsvUpgradePrompt] = useState(false);
   const [statusFilter, setStatusFilter] = useState<
@@ -561,6 +564,56 @@ export function DashboardClient({
       setErrorBanner(`Unexpected error deleting "${qr.title}".`);
     } finally {
       setDeletingId(null);
+    }
+  }
+
+  async function handleToggleProductionPaused(qr: QrCodeRow) {
+    setErrorBanner(null);
+    setTogglingPauseId(qr.id);
+    const nextPaused = !isProductionPaused(qr);
+    const baseObj: Record<string, Json | undefined> =
+      typeof qr.config_json === "object" &&
+      qr.config_json !== null &&
+      !Array.isArray(qr.config_json)
+        ? { ...qr.config_json }
+        : {};
+    if (nextPaused) {
+      baseObj.production_paused = true;
+    } else {
+      delete baseObj.production_paused;
+    }
+    const nextConfigJson = baseObj as Json;
+
+    try {
+      const supabase = createClient();
+      const { data: updatedQr, error } = await supabase
+        .from("qr_codes")
+        .update({ config_json: nextConfigJson })
+        .eq("id", qr.id)
+        .select()
+        .single();
+
+      if (error) {
+        setErrorBanner(
+          `Failed to ${nextPaused ? "pause" : "resume"} "${qr.title}": ${error.message}`,
+        );
+        return;
+      }
+
+      setQrCodes((prev) =>
+        prev.map((item) =>
+          item.id === qr.id
+            ? (updatedQr ?? { ...item, config_json: nextConfigJson })
+            : item,
+        ),
+      );
+      router.refresh();
+    } catch {
+      setErrorBanner(
+        `Unexpected error updating run state for "${qr.title}".`,
+      );
+    } finally {
+      setTogglingPauseId(null);
     }
   }
 
@@ -1262,30 +1315,69 @@ export function DashboardClient({
                               {getQrFolder(qr)}
                             </span>
                             {scheduleStatus.schedule !== "none" ? (
-                              scheduleStatus.isOverdue ? (
-                                <span
-                                  title={`${scheduleStatus.scheduleLabel} • ${scheduleStatus.label}`}
-                                  suppressHydrationWarning
-                                  className="inline-flex items-center gap-1 rounded border border-alert-red/40 bg-alert-red/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-alert-red"
-                                >
-                                  <Clock className="h-3 w-3" />
-                                  OVERDUE
-                                  <span className="font-normal">
-                                    · {scheduleStatus.scheduleLabel} •{" "}
+                              <>
+                                {scheduleStatus.isPaused ? (
+                                  <span
+                                    title={`${scheduleStatus.scheduleLabel} • Paused`}
+                                    suppressHydrationWarning
+                                    className="inline-flex items-center gap-1 rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[11px] font-medium text-amber-800"
+                                  >
+                                    <Pause className="h-3 w-3" />
+                                    {scheduleStatus.scheduleLabel} • Paused
+                                  </span>
+                                ) : scheduleStatus.isOverdue ? (
+                                  <span
+                                    title={`${scheduleStatus.scheduleLabel} • ${scheduleStatus.label}`}
+                                    suppressHydrationWarning
+                                    className="inline-flex items-center gap-1 rounded border border-alert-red/40 bg-alert-red/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-alert-red"
+                                  >
+                                    <Clock className="h-3 w-3" />
+                                    OVERDUE
+                                    <span className="font-normal">
+                                      · {scheduleStatus.scheduleLabel} •{" "}
+                                      {scheduleStatus.label}
+                                    </span>
+                                  </span>
+                                ) : (
+                                  <span
+                                    title={`${scheduleStatus.scheduleLabel} • ${scheduleStatus.label}`}
+                                    suppressHydrationWarning
+                                    className="inline-flex items-center gap-1 rounded border border-action-green/25 bg-action-green/5 px-1.5 py-0.5 font-mono text-[11px] text-action-green"
+                                  >
+                                    <Clock className="h-3 w-3" />
+                                    {scheduleStatus.scheduleLabel} •{" "}
                                     {scheduleStatus.label}
                                   </span>
-                                </span>
-                              ) : (
-                                <span
-                                  title={`${scheduleStatus.scheduleLabel} • ${scheduleStatus.label}`}
-                                  suppressHydrationWarning
-                                  className="inline-flex items-center gap-1 rounded border border-action-green/25 bg-action-green/5 px-1.5 py-0.5 font-mono text-[11px] text-action-green"
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={togglingPauseId === qr.id}
+                                  onClick={() =>
+                                    handleToggleProductionPaused(qr)
+                                  }
+                                  title={
+                                    scheduleStatus.isPaused
+                                      ? "Click to resume 2h/scheduled alerts"
+                                      : "Click to pause alerts while machine/mould is idle"
+                                  }
+                                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold transition-colors disabled:opacity-50 ${
+                                    scheduleStatus.isPaused
+                                      ? "border-action-green/35 bg-surface text-action-green hover:bg-action-green/10"
+                                      : "border-border bg-surface text-ink-muted hover:border-amber-500/40 hover:text-amber-800"
+                                  }`}
                                 >
-                                  <Clock className="h-3 w-3" />
-                                  {scheduleStatus.scheduleLabel} •{" "}
-                                  {scheduleStatus.label}
-                                </span>
-                              )
+                                  {togglingPauseId === qr.id ? (
+                                    <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                  ) : scheduleStatus.isPaused ? (
+                                    <Play className="h-2.5 w-2.5" />
+                                  ) : (
+                                    <Pause className="h-2.5 w-2.5" />
+                                  )}
+                                  {scheduleStatus.isPaused
+                                    ? "Resume"
+                                    : "Running"}
+                                </button>
+                              </>
                             ) : null}
                           </div>
                           {qr.description ? (

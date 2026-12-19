@@ -1,4 +1,5 @@
 import type { InspectionSchedule } from "@/lib/inspection-schedule";
+import type { IpqcConfig } from "@/lib/ipqc-schema";
 import type {
   QrDotStyle,
   QrLabelThemeId,
@@ -267,6 +268,7 @@ export function buildSopConfigJson(params: {
   labelTheme?: QrLabelThemeId;
   themeColor?: QrThemeColorId;
   dotStyle?: QrDotStyle;
+  ipqcConfig?: IpqcConfig | null;
 }): Json {
   const payload: Record<string, Json> = {
     checklist: params.checklist.map((item) => ({
@@ -304,6 +306,16 @@ export function buildSopConfigJson(params: {
 
   if (params.dotStyle && params.dotStyle !== "square") {
     payload.dot_style = params.dotStyle;
+  }
+
+  if (params.ipqcConfig) {
+    payload.qc_mode = "ipqc";
+    payload.ipqc_specs = params.ipqcConfig.ipqc_specs as unknown as Json;
+    payload.ipqc_dimensions = params.ipqcConfig
+      .ipqc_dimensions as unknown as Json;
+    payload.ipqc_fitments = params.ipqcConfig.ipqc_fitments as unknown as Json;
+    payload.ipqc_visual_defects = params.ipqcConfig
+      .ipqc_visual_defects as unknown as Json;
   }
 
   return payload;

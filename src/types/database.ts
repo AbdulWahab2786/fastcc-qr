@@ -8,6 +8,7 @@ export type Json =
 
 export type InspectionStatus = "pass" | "fail" | "issue";
 export type EquipmentStatus = "ok" | "maintenance" | "faulty";
+export type IpqcDisposition = "accepted" | "hold" | "rejected";
 export type PlanTier = "free" | "pro" | "business";
 export type ApiKeyScope = "read" | "write";
 export type WebhookEventType =
@@ -139,6 +140,13 @@ export interface Database {
           is_duplicate_photo: boolean;
           verified_staff_id: string | null;
           step_results: Json;
+          report_no: string | null;
+          batch_lot_no: string | null;
+          disposition: IpqcDisposition | null;
+          ipqc_payload: Json | null;
+          approved_by_name: string | null;
+          approved_signature_data: string | null;
+          approved_at: string | null;
           created_at: string;
         };
         Insert: {
@@ -153,6 +161,13 @@ export interface Database {
           is_duplicate_photo?: boolean;
           verified_staff_id?: string | null;
           step_results?: Json;
+          report_no?: string | null;
+          batch_lot_no?: string | null;
+          disposition?: IpqcDisposition | null;
+          ipqc_payload?: Json | null;
+          approved_by_name?: string | null;
+          approved_signature_data?: string | null;
+          approved_at?: string | null;
           created_at?: string;
         };
         Update: {
@@ -167,6 +182,13 @@ export interface Database {
           is_duplicate_photo?: boolean;
           verified_staff_id?: string | null;
           step_results?: Json;
+          report_no?: string | null;
+          batch_lot_no?: string | null;
+          disposition?: IpqcDisposition | null;
+          ipqc_payload?: Json | null;
+          approved_by_name?: string | null;
+          approved_signature_data?: string | null;
+          approved_at?: string | null;
           created_at?: string;
         };
         Relationships: [

@@ -964,15 +964,17 @@ export function WorkerScanClient({
   const safeExternalUrl = getSafeExternalUrl(
     parsedConfig.url ?? parsedConfig.fileUrl ?? record.description,
   );
-  const schedulePillText = scheduleStatus.isOverdue
-    ? t.inspectionOverdue
-    : scheduleStatus.schedule === "daily"
-      ? t.dailyCheck
-      : scheduleStatus.schedule === "weekly"
-        ? t.weeklyCheck
-        : scheduleStatus.schedule === "monthly"
-          ? t.monthlyCheck
-          : `${scheduleStatus.scheduleLabel} Check`;
+  const schedulePillText = scheduleStatus.isPaused
+    ? `${scheduleStatus.scheduleLabel} • Paused`
+    : scheduleStatus.isOverdue
+      ? t.inspectionOverdue
+      : scheduleStatus.schedule === "daily"
+        ? t.dailyCheck
+        : scheduleStatus.schedule === "weekly"
+          ? t.weeklyCheck
+          : scheduleStatus.schedule === "monthly"
+            ? t.monthlyCheck
+            : `${scheduleStatus.scheduleLabel} Check`;
 
   return (
     <main className="min-h-screen bg-canvas text-ink">

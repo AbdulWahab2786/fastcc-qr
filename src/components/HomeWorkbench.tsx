@@ -36,6 +36,7 @@ import {
   Clock,
   Palette,
   LayoutGrid,
+  ShieldCheck,
 } from "lucide-react";
 import { QrCodePreview } from "@/components/QrCodePreview";
 import { LandingHero } from "@/components/LandingHero";
@@ -65,6 +66,19 @@ import {
   normalizeInspectionSchedule,
   type InspectionSchedule,
 } from "@/lib/inspection-schedule";
+import {
+  DEFAULT_IPQC_DIMENSIONS,
+  DEFAULT_IPQC_FITMENTS,
+  DEFAULT_IPQC_PRODUCT_SPECS,
+  DEFAULT_VISUAL_DEFECTS,
+  IPQC_PRESET_CATEGORY,
+  IPQC_PRESET_CHECKLIST,
+  IPQC_PRESET_DESCRIPTION,
+  IPQC_PRESET_STEPS,
+  IPQC_PRESET_TITLE,
+  type IpqcConfig,
+  type IpqcProductSpecs,
+} from "@/lib/ipqc-schema";
 import { createClient } from "@/lib/supabase/client";
 import { hasSupabaseEnv } from "@/lib/supabase/env";
 import {
@@ -162,6 +176,10 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(
     () => initialTemplate?.id ?? null,
   );
+  const [qcMode, setQcMode] = useState<"ipqc" | null>(null);
+  const [ipqcSpecs, setIpqcSpecs] = useState<IpqcProductSpecs>(() => ({
+    ...DEFAULT_IPQC_PRODUCT_SPECS,
+  }));
   const [templateRefSteps, setTemplateRefSteps] = useState<
     readonly IndustryTemplateStep[]
   >(() =>
@@ -353,6 +371,7 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
     const matched = getSeoTemplateBySlug(seoTemplateSlug);
     if (matched) {
       setSelectedTemplateId(null);
+      setQcMode(null);
       setTemplateRefSteps(matched.sopSteps);
       setActiveTab("text");
       setTextTitle(matched.title);
@@ -372,6 +391,7 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
     const matched = getIndustryTemplateById(initialTemplateId);
     if (matched) {
       setSelectedTemplateId(matched.id);
+      setQcMode(null);
       setTemplateRefSteps(matched.steps);
       setActiveTab("text");
       setTextTitle(matched.title);
@@ -417,6 +437,7 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
       folder: siteFolder.trim(),
       schedule: inspectionSchedule,
       whatsapp: managerWhatsapp.trim(),
+      ...(qcMode === "ipqc" ? { qcMode, ipqcSpecs } : {}),
     });
   }, [
     activeTab,
@@ -430,6 +451,8 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
     siteFolder,
     inspectionSchedule,
     managerWhatsapp,
+    qcMode,
+    ipqcSpecs,
   ]);
 
   const isAiTab =
@@ -493,6 +516,17 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
     const normalizedFolder =
       rawFolder && rawFolder.toLowerCase() !== "unassigned" ? rawFolder : "";
 
+    const activeIpqcConfig: IpqcConfig | null =
+      qcMode === "ipqc" && !isUrlTab
+        ? {
+            qc_mode: "ipqc",
+            ipqc_specs: ipqcSpecs,
+            ipqc_dimensions: DEFAULT_IPQC_DIMENSIONS.map((d) => ({ ...d })),
+            ipqc_fitments: DEFAULT_IPQC_FITMENTS.map((f) => ({ ...f })),
+            ipqc_visual_defects: [...DEFAULT_VISUAL_DEFECTS],
+          }
+        : null;
+
     const updatedConfig: Json = isUrlTab
       ? ({
           label_theme: nextTheme,
@@ -512,6 +546,7 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
           labelTheme: nextTheme,
           themeColor: nextColor,
           dotStyle: nextDotStyle,
+          ipqcConfig: activeIpqcConfig,
         });
 
     const localExisting = getLocalQrRecord(savedQr.shortCode);
@@ -583,6 +618,17 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
         urlConfigObj.inspection_schedule = inspectionSchedule;
       }
 
+      const activeIpqcConfig: IpqcConfig | null =
+        qcMode === "ipqc" && !isUrlTab
+          ? {
+              qc_mode: "ipqc",
+              ipqc_specs: ipqcSpecs,
+              ipqc_dimensions: DEFAULT_IPQC_DIMENSIONS.map((d) => ({ ...d })),
+              ipqc_fitments: DEFAULT_IPQC_FITMENTS.map((f) => ({ ...f })),
+              ipqc_visual_defects: [...DEFAULT_VISUAL_DEFECTS],
+            }
+          : null;
+
       const configJson: Json | undefined = isUrlTab
         ? (urlConfigObj as Json)
         : buildSopConfigJson({
@@ -594,6 +640,7 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
             labelTheme,
             themeColor,
             dotStyle,
+            ipqcConfig: activeIpqcConfig,
           });
 
       const result = await createGuestQrCode({
@@ -779,6 +826,7 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
     options?: { scrollToWorkbench?: boolean },
   ) {
     setSelectedTemplateId(template.id);
+    setQcMode(null);
     setTemplateRefSteps(template.steps);
     setActiveTab("text");
     setTextTitle(template.title);
@@ -797,6 +845,36 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
     if (options?.scrollToWorkbench && typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
+  }
+
+  function applyIpqcPreset(options?: { scrollToWorkbench?: boolean }) {
+    setSelectedTemplateId(null);
+    setQcMode("ipqc");
+    setTemplateRefSteps(IPQC_PRESET_STEPS);
+    setActiveTab("text");
+    setTextTitle(IPQC_PRESET_TITLE);
+    setSopCategory(IPQC_PRESET_CATEGORY);
+    setSopSummary(IPQC_PRESET_DESCRIPTION);
+    setTextBody(formatTemplateStepsText(IPQC_PRESET_STEPS));
+    setChecklistItems(IPQC_PRESET_CHECKLIST.map((item) => ({ ...item })));
+    setInspectionSchedule("every_2h");
+    setIpqcSpecs({ ...DEFAULT_IPQC_PRODUCT_SPECS });
+    setSavedQr(null);
+    setQrUpgradeMessage(null);
+    setAiStatusMessage(null);
+    setAiErrorMessage(null);
+    setAiUpgradeMessage(null);
+    setAiAuthRequired(false);
+    setBannerNotice(null);
+
+    if (options?.scrollToWorkbench && typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
+
+  function updateIpqcSpecField(key: keyof IpqcProductSpecs, value: string) {
+    setIpqcSpecs((prev) => ({ ...prev, [key]: value }));
+    setSavedQr(null);
   }
 
   function handleAddChecklistItem() {
@@ -1227,6 +1305,40 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
                   );
                 })}
               </div>
+
+              <button
+                type="button"
+                onClick={() => applyIpqcPreset()}
+                className={`mt-2 flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
+                  qcMode === "ipqc" && activeTab === "text"
+                    ? "border-action-green bg-action-green/10 text-ink"
+                    : "border-utility-blue/35 bg-utility-blue/5 text-ink hover:border-utility-blue"
+                }`}
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <span
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md border ${
+                      qcMode === "ipqc" && activeTab === "text"
+                        ? "border-action-green/30 bg-action-green text-white"
+                        : "border-utility-blue/30 bg-surface text-utility-blue"
+                    }`}
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-ink">
+                      Injection Moulding IPQC (2-Hourly)
+                    </p>
+                    <p className="truncate text-[11px] text-ink-muted">
+                      Mould specs, master sample, cavity weight &amp; defect tracking
+                    </p>
+                  </div>
+                </div>
+                <span className="inline-flex shrink-0 items-center gap-1 rounded border border-utility-blue/25 bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-utility-blue">
+                  Every 2h
+                  <ArrowRight className="h-3 w-3" />
+                </span>
+              </button>
             </div>
 
             {/* Tab Bar */}
@@ -1502,7 +1614,284 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
 
               {activeTab === "text" ? (
                 <div className="space-y-4">
-                  {selectedTemplate ? (
+                  {qcMode === "ipqc" ? (
+                    <div className="space-y-3 rounded-lg border border-utility-blue/35 bg-utility-blue/[0.04] p-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs">
+                          <ShieldCheck className="h-4 w-4 shrink-0 text-utility-blue" />
+                          <span className="font-semibold text-ink">
+                            Injection Moulding IPQC Mode
+                          </span>
+                          <span className="rounded border border-utility-blue/30 bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-utility-blue">
+                            2-Hourly
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQcMode(null);
+                            setSavedQr(null);
+                          }}
+                          className="text-[11px] font-medium text-ink-muted hover:text-ink hover:underline"
+                        >
+                          Switch to standard SOP
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <div>
+                          <label
+                            htmlFor="wb-ipqc-company"
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+                          >
+                            Company / Plant Name
+                          </label>
+                          <input
+                            id="wb-ipqc-company"
+                            type="text"
+                            value={ipqcSpecs.company_name}
+                            onChange={(e) =>
+                              updateIpqcSpecField("company_name", e.target.value)
+                            }
+                            placeholder="e.g., Apex Polymers Pvt. Ltd."
+                            className="mt-1 w-full rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="wb-ipqc-part"
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+                          >
+                            Product Name / Part No.
+                          </label>
+                          <input
+                            id="wb-ipqc-part"
+                            type="text"
+                            value={ipqcSpecs.product_name_part_no}
+                            onChange={(e) =>
+                              updateIpqcSpecField(
+                                "product_name_part_no",
+                                e.target.value,
+                              )
+                            }
+                            placeholder="e.g., Housing Cover — PT-001"
+                            className="mt-1 w-full rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="wb-ipqc-material"
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+                          >
+                            Material Grade
+                          </label>
+                          <input
+                            id="wb-ipqc-material"
+                            type="text"
+                            value={ipqcSpecs.material_grade}
+                            onChange={(e) =>
+                              updateIpqcSpecField(
+                                "material_grade",
+                                e.target.value,
+                              )
+                            }
+                            placeholder="e.g., PP Copolymer M12RR"
+                            className="mt-1 w-full rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="wb-ipqc-colour"
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+                          >
+                            Colour / Masterbatch
+                          </label>
+                          <input
+                            id="wb-ipqc-colour"
+                            type="text"
+                            value={ipqcSpecs.colour_masterbatch}
+                            onChange={(e) =>
+                              updateIpqcSpecField(
+                                "colour_masterbatch",
+                                e.target.value,
+                              )
+                            }
+                            placeholder="e.g., Natural / Black 2%"
+                            className="mt-1 w-full rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="wb-ipqc-machine"
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+                          >
+                            Machine Type &amp; Tonnage
+                          </label>
+                          <input
+                            id="wb-ipqc-machine"
+                            type="text"
+                            value={ipqcSpecs.machine_type_tonnage}
+                            onChange={(e) =>
+                              updateIpqcSpecField(
+                                "machine_type_tonnage",
+                                e.target.value,
+                              )
+                            }
+                            placeholder="e.g., IMM 120T"
+                            className="mt-1 w-full rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="wb-ipqc-mould"
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+                          >
+                            Machine / Mould No.
+                          </label>
+                          <input
+                            id="wb-ipqc-mould"
+                            type="text"
+                            value={ipqcSpecs.machine_mould_no}
+                            onChange={(e) =>
+                              updateIpqcSpecField(
+                                "machine_mould_no",
+                                e.target.value,
+                              )
+                            }
+                            placeholder="e.g., IMM-01 / MLD-01"
+                            className="mt-1 w-full rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="wb-ipqc-weight"
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+                          >
+                            Std Weight (g)
+                          </label>
+                          <input
+                            id="wb-ipqc-weight"
+                            type="text"
+                            value={ipqcSpecs.std_weight_g}
+                            onChange={(e) =>
+                              updateIpqcSpecField("std_weight_g", e.target.value)
+                            }
+                            placeholder="e.g., 42.5"
+                            className="mt-1 w-full rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="wb-ipqc-wt-tol"
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+                          >
+                            Weight Tolerance
+                          </label>
+                          <input
+                            id="wb-ipqc-wt-tol"
+                            type="text"
+                            value={ipqcSpecs.weight_tolerance}
+                            onChange={(e) =>
+                              updateIpqcSpecField(
+                                "weight_tolerance",
+                                e.target.value,
+                              )
+                            }
+                            placeholder="e.g., ± 0.5 g"
+                            className="mt-1 w-full rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="wb-ipqc-cavities"
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+                          >
+                            Cavity Nos.
+                          </label>
+                          <input
+                            id="wb-ipqc-cavities"
+                            type="text"
+                            value={ipqcSpecs.cavity_nos}
+                            onChange={(e) =>
+                              updateIpqcSpecField("cavity_nos", e.target.value)
+                            }
+                            placeholder="e.g., 1 - 4"
+                            className="mt-1 w-full rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="wb-ipqc-rev"
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+                          >
+                            Drawing Revision
+                          </label>
+                          <input
+                            id="wb-ipqc-rev"
+                            type="text"
+                            value={ipqcSpecs.drawing_revision}
+                            onChange={(e) =>
+                              updateIpqcSpecField(
+                                "drawing_revision",
+                                e.target.value,
+                              )
+                            }
+                            placeholder="e.g., Rev A"
+                            className="mt-1 w-full rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="wb-ipqc-freq"
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+                          >
+                            Inspection Frequency
+                          </label>
+                          <input
+                            id="wb-ipqc-freq"
+                            type="text"
+                            value={ipqcSpecs.inspection_frequency}
+                            onChange={(e) =>
+                              updateIpqcSpecField(
+                                "inspection_frequency",
+                                e.target.value,
+                              )
+                            }
+                            placeholder="Every 2 Hours"
+                            className="mt-1 w-full rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="wb-ipqc-sample-ref"
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+                          >
+                            Master Sample Ref
+                          </label>
+                          <input
+                            id="wb-ipqc-sample-ref"
+                            type="text"
+                            value={ipqcSpecs.master_sample_ref}
+                            onChange={(e) =>
+                              updateIpqcSpecField(
+                                "master_sample_ref",
+                                e.target.value,
+                              )
+                            }
+                            placeholder="e.g., GS-001"
+                            className="mt-1 w-full rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                        </div>
+                      </div>
+
+                      <p className="text-[11px] text-ink-muted">
+                        Includes 12 standard moulding visual defects, 2 default
+                        dimensional specs, and 1 fitment gauge check. Upload
+                        your Approved Master Sample photo &amp; customize tables
+                        in Label Studio after generating.
+                      </p>
+                    </div>
+                  ) : selectedTemplate ? (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-action-green/30 bg-action-green/5 px-3 py-2 text-xs">
                       <span className="font-medium text-ink">
                         Loaded:{" "}
