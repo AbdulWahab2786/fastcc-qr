@@ -1,4 +1,4 @@
-import type { EquipmentStatus } from "@/types/database";
+import type { EquipmentStatus, IpqcDisposition } from "@/types/database";
 
 /**
  * Normalizes a WhatsApp phone number to digits-only international format for `wa.me/<number>`.
@@ -61,6 +61,59 @@ export function buildFaultyWhatsAppAlertUrl(
   }
 
   lines.push(`View Log: ${params.viewLogUrl}`);
+
+  const encodedMessage = encodeURIComponent(lines.join("\n"));
+  const sanitizedNumber = sanitizeWhatsAppNumber(params.managerWhatsapp);
+
+  return sanitizedNumber
+    ? `https://wa.me/${sanitizedNumber}?text=${encodedMessage}`
+    : `https://wa.me/?text=${encodedMessage}`;
+}
+
+export interface IpqcWhatsAppAlertParams {
+  managerWhatsapp?: string | null;
+  disposition: Extract<IpqcDisposition, "hold" | "rejected">;
+  productTitle: string;
+  reportNo: string;
+  batchLotNo: string;
+  rejectionPct: number;
+  heldQty: number;
+  workerName: string;
+  timestampIso: string;
+  photoUrl?: string | null;
+  viewLogUrl: string;
+}
+
+/**
+ * Builds a pre-filled WhatsApp alert URL for Hold / Rejected IPQC moulding reports.
+ */
+export function buildIpqcWhatsAppAlertUrl(
+  params: IpqcWhatsAppAlertParams,
+): string {
+  const dispositionLabel =
+    params.disposition === "rejected" ? "REJECTED" : "LOT ON HOLD";
+
+  const parsedDate = new Date(params.timestampIso);
+  const localTimestamp = Number.isNaN(parsedDate.getTime())
+    ? params.timestampIso
+    : parsedDate.toLocaleString();
+
+  const lines = [
+    `🚨 *FASTCC IPQC ALERT: ${dispositionLabel}*`,
+    `Product: ${params.productTitle}`,
+    `Report No: ${params.reportNo}`,
+    `Batch / Lot: ${params.batchLotNo}`,
+    `Rejection %: ${params.rejectionPct}%`,
+    `Held Qty: ${params.heldQty} pcs`,
+    `Inspector: ${params.workerName}`,
+    `Time: ${localTimestamp}`,
+  ];
+
+  if (params.photoUrl?.trim()) {
+    lines.push(`Photo Proof: ${params.photoUrl.trim()}`);
+  }
+
+  lines.push(`View QR: ${params.viewLogUrl}`);
 
   const encodedMessage = encodeURIComponent(lines.join("\n"));
   const sanitizedNumber = sanitizeWhatsAppNumber(params.managerWhatsapp);

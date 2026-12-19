@@ -147,6 +147,38 @@ export function generateShortCode(length = 8): string {
   return code;
 }
 
+export async function uploadInspectionPhoto(
+  supabase: ReturnType<typeof createClient>,
+  shortCode: string,
+  file: File,
+): Promise<string | null> {
+  try {
+    const rawExt = file.name.split(".").pop() ?? "jpg";
+    const safeExt = rawExt.replace(/[^a-zA-Z0-9]/g, "") || "jpg";
+    const fileId =
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `${Date.now()}`;
+    const storagePath = `${shortCode}/${Date.now()}-${fileId}.${safeExt}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from("inspection-photos")
+      .upload(storagePath, file, {
+        cacheControl: "3600",
+        upsert: false,
+      });
+
+    if (uploadError) return null;
+
+    const { data: publicUrlData } = supabase.storage
+      .from("inspection-photos")
+      .getPublicUrl(storagePath);
+    return publicUrlData.publicUrl || null;
+  } catch {
+    return null;
+  }
+}
+
 /** Builds the frontline worker scan URL for a given short_code. */
 export function getQrScanUrl(shortCode: string, origin?: string): string {
   const resolvedOrigin =

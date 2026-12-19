@@ -119,6 +119,37 @@ export interface WorkerStrings {
   tooManyAttemptsError: string;
   verifiedStaffBadge: string;
   duplicatePhotoWarning: string;
+
+  // IPQC 2-Hourly Inspection
+  ipqcBadge: string;
+  ipqcProductMaster: string;
+  ipqcProductionDetails: string;
+  ipqcBatchLotNo: string;
+  ipqcShift: string;
+  ipqcActualWeight: string;
+  ipqcSampleQty: string;
+  ipqcOperatorName: string;
+  ipqcVisualDefects: string;
+  ipqcMarkAllOk: string;
+  ipqcAffectedPcs: string;
+  ipqcDefectSummary: string;
+  ipqcInspectedPcs: string;
+  ipqcRejectedPcs: string;
+  ipqcAcceptedPcs: string;
+  ipqcRejectionPct: string;
+  ipqcDimensions: string;
+  ipqcFitmentChecks: string;
+  ipqcPhotoCompare: string;
+  ipqcRemarksSection: string;
+  ipqcDispositionTitle: string;
+  ipqcAcceptedBtn: string;
+  ipqcHoldBtn: string;
+  ipqcRejectedBtn: string;
+  ipqcCheckedBySig: string;
+  ipqcSubmitReport: string;
+  ipqcReportNoLabel: string;
+  ipqcErrBatchRequired: string;
+  ipqcErrDispositionRequired: string;
 }
 
 const DICTIONARY: Record<WorkerLang, WorkerStrings> = {
@@ -217,6 +248,37 @@ const DICTIONARY: Record<WorkerLang, WorkerStrings> = {
     verifiedStaffBadge: "Verified Staff",
     duplicatePhotoWarning:
       "Duplicate photo detected and flagged for manager review.",
+
+    ipqcBadge: "2-Hourly IPQC",
+    ipqcProductMaster: "Product Master Specs",
+    ipqcProductionDetails: "Production Details",
+    ipqcBatchLotNo: "Batch / Lot No.",
+    ipqcShift: "Shift",
+    ipqcActualWeight: "Actual Weight (g)",
+    ipqcSampleQty: "Sample Qty",
+    ipqcOperatorName: "Operator / Inspector",
+    ipqcVisualDefects: "Visual Moulding Defects",
+    ipqcMarkAllOk: "Mark All OK",
+    ipqcAffectedPcs: "Affected pcs",
+    ipqcDefectSummary: "Defect Summary",
+    ipqcInspectedPcs: "Inspected pcs",
+    ipqcRejectedPcs: "Rejected pcs",
+    ipqcAcceptedPcs: "Accepted pcs",
+    ipqcRejectionPct: "Rejection %",
+    ipqcDimensions: "Critical Dimensions",
+    ipqcFitmentChecks: "Assembly / Fitment / Gauge",
+    ipqcPhotoCompare: "Master vs. Live Photo",
+    ipqcRemarksSection: "Remarks & Corrective Action",
+    ipqcDispositionTitle: "Disposition & Sign-Off",
+    ipqcAcceptedBtn: "Accepted / Continue production",
+    ipqcHoldBtn: "Hold",
+    ipqcRejectedBtn: "Rejected",
+    ipqcCheckedBySig: "Checked By Signature",
+    ipqcSubmitReport: "Submit IPQC Report",
+    ipqcReportNoLabel: "Report No.",
+    ipqcErrBatchRequired: "Please enter the Batch / Lot No. before submitting.",
+    ipqcErrDispositionRequired:
+      "Please select a disposition (Accepted, Hold, or Rejected).",
   },
   hi: {
     statusOkBadge: "चालू हालत (OK)",
@@ -313,6 +375,37 @@ const DICTIONARY: Record<WorkerLang, WorkerStrings> = {
     verifiedStaffBadge: "सत्यापित स्टाफ़",
     duplicatePhotoWarning:
       "डुप्लिकेट फ़ोटो की पहचान हुई और प्रबंधक समीक्षा के लिए चिह्नित किया गया।",
+
+    ipqcBadge: "2-घंटे IPQC जाँच",
+    ipqcProductMaster: "प्रोडक्ट मास्टर विवरण",
+    ipqcProductionDetails: "प्रोडक्शन विवरण",
+    ipqcBatchLotNo: "बैच / लॉट नंबर",
+    ipqcShift: "शिफ्ट",
+    ipqcActualWeight: "वास्तविक वज़न (g)",
+    ipqcSampleQty: "सैंपल मात्रा",
+    ipqcOperatorName: "ऑपरेटर / निरीक्षक",
+    ipqcVisualDefects: "विजुअल मोल्डिंग दोष",
+    ipqcMarkAllOk: "सभी OK करें",
+    ipqcAffectedPcs: "प्रभावित पीस",
+    ipqcDefectSummary: "दोष सारांश",
+    ipqcInspectedPcs: "जाँचे गए पीस",
+    ipqcRejectedPcs: "रिजेक्ट पीस",
+    ipqcAcceptedPcs: "स्वीकृत पीस",
+    ipqcRejectionPct: "रिजेक्शन %",
+    ipqcDimensions: "मुख्य माप (Dimensions)",
+    ipqcFitmentChecks: "फिटमेंट / गेज जाँच",
+    ipqcPhotoCompare: "मास्टर बनाम लाइव फ़ोटो",
+    ipqcRemarksSection: "टिप्पणी और सुधारात्मक कार्रवाई",
+    ipqcDispositionTitle: "निर्णय और हस्ताक्षर",
+    ipqcAcceptedBtn: "स्वीकृत / उत्पादन जारी रखें",
+    ipqcHoldBtn: "रोकें (Hold)",
+    ipqcRejectedBtn: "अस्वीकृत (Rejected)",
+    ipqcCheckedBySig: "जाँचकर्ता के हस्ताक्षर",
+    ipqcSubmitReport: "IPQC रिपोर्ट जमा करें",
+    ipqcReportNoLabel: "रिपोर्ट नंबर",
+    ipqcErrBatchRequired: "कृपया जमा करने से पहले बैच / लॉट नंबर दर्ज करें।",
+    ipqcErrDispositionRequired:
+      "कृपया निर्णय चुनें (स्वीकृत, होल्ड, या अस्वीकृत)।",
   },
   te: {
     statusOkBadge: "పనిచేస్తోంది (OK)",
@@ -409,6 +502,37 @@ const DICTIONARY: Record<WorkerLang, WorkerStrings> = {
     verifiedStaffBadge: "ధృవీకరించబడిన సిబ్బంది",
     duplicatePhotoWarning:
       "నకిలీ ఫోటో గుర్తించబడింది మరియు మేనేజర్ సమీక్షకు ఫ్లాగ్ చేయబడింది.",
+
+    ipqcBadge: "2-గంటల IPQC",
+    ipqcProductMaster: "ప్రొడక్ట్ మాస్టర్ వివరాలు",
+    ipqcProductionDetails: "ప్రొడక్షన్ వివరాలు",
+    ipqcBatchLotNo: "బ్యాచ్ / లాట్ నం.",
+    ipqcShift: "షిఫ్ట్",
+    ipqcActualWeight: "అసలు బరువు (g)",
+    ipqcSampleQty: "శాంపిల్ సంఖ్య",
+    ipqcOperatorName: "ఆపరేటర్ / ఇన్‌స్పెక్టర్",
+    ipqcVisualDefects: "విజువల్ మౌల్డింగ్ లోపాలు",
+    ipqcMarkAllOk: "అన్నీ OK చేయండి",
+    ipqcAffectedPcs: "లోపం ఉన్న పీసులు",
+    ipqcDefectSummary: "లోపాల సారాంశం",
+    ipqcInspectedPcs: "తనిఖీ చేసిన పీసులు",
+    ipqcRejectedPcs: "తిరస్కరించిన పీసులు",
+    ipqcAcceptedPcs: "ఆమోదించిన పీసులు",
+    ipqcRejectionPct: "రిజెక్షన్ %",
+    ipqcDimensions: "ముఖ్య కొలతలు (Dimensions)",
+    ipqcFitmentChecks: "ఫిట్‌మెంట్ / గేజ్ తనిఖీ",
+    ipqcPhotoCompare: "మాస్టర్ vs లైవ్ ఫోటో",
+    ipqcRemarksSection: "గమనికలు & దిద్దుబాటు చర్య",
+    ipqcDispositionTitle: "నిర్ణయం & సంతకం",
+    ipqcAcceptedBtn: "ఆమోదించబడింది / ఉత్పత్తి కొనసాగించండి",
+    ipqcHoldBtn: "హోల్డ్ (Hold)",
+    ipqcRejectedBtn: "తిరస్కరించబడింది (Rejected)",
+    ipqcCheckedBySig: "తనిఖీ చేసిన వారి సంతకం",
+    ipqcSubmitReport: "IPQC నివేదిక సమర్పించండి",
+    ipqcReportNoLabel: "నివేదిక నం.",
+    ipqcErrBatchRequired: "దయచేసి సమర్పించే ముందు బ్యాచ్ / లాట్ నం. నమోదు చేయండి.",
+    ipqcErrDispositionRequired:
+      "దయచేసి ఒక నిర్ణయాన్ని ఎంచుకోండి (Accepted, Hold, లేదా Rejected).",
   },
   mr: {
     statusOkBadge: "चालू स्थिती (OK)",
@@ -505,6 +629,37 @@ const DICTIONARY: Record<WorkerLang, WorkerStrings> = {
     verifiedStaffBadge: "सत्यापित कर्मचारी",
     duplicatePhotoWarning:
       "डुप्लिकेट फोटो आढळला आणि व्यवस्थापक तपासणीसाठी चिन्हांकित केला.",
+
+    ipqcBadge: "2-तासांची IPQC",
+    ipqcProductMaster: "उत्पादन मास्टर तपशील",
+    ipqcProductionDetails: "उत्पादन तपशील",
+    ipqcBatchLotNo: "बॅच / लॉट क्र.",
+    ipqcShift: "शिफ्ट",
+    ipqcActualWeight: "प्रत्यक्ष वजन (g)",
+    ipqcSampleQty: "नमुना संख्या",
+    ipqcOperatorName: "ऑपरेटर / निरीक्षक",
+    ipqcVisualDefects: "दिसणारे मोल्डिंग दोष",
+    ipqcMarkAllOk: "सर्व OK करा",
+    ipqcAffectedPcs: "प्रभावित नग",
+    ipqcDefectSummary: "दोष सारांश",
+    ipqcInspectedPcs: "तपासलेले नग",
+    ipqcRejectedPcs: "नाकारलेले नग",
+    ipqcAcceptedPcs: "स्वीकारलेले नग",
+    ipqcRejectionPct: "नाकारलेले %",
+    ipqcDimensions: "महत्त्वाची मोजमापे (Dimensions)",
+    ipqcFitmentChecks: "फिटमेंट / गेज तपासणी",
+    ipqcPhotoCompare: "मास्टर विरुद्ध लाइव्ह फोटो",
+    ipqcRemarksSection: "शेरा आणि सुधारात्मक कार्यवाही",
+    ipqcDispositionTitle: "निर्णय आणि स्वाक्षरी",
+    ipqcAcceptedBtn: "स्वीकृत / उत्पादन सुरू ठेवा",
+    ipqcHoldBtn: "थांबवा (Hold)",
+    ipqcRejectedBtn: "नाकारले (Rejected)",
+    ipqcCheckedBySig: "तपासणी करणाऱ्याची स्वाक्षरी",
+    ipqcSubmitReport: "IPQC अहवाल सबमिट करा",
+    ipqcReportNoLabel: "अहवाल क्र.",
+    ipqcErrBatchRequired: "कृपया सबमिट करण्यापूर्वी बॅच / लॉट क्र. टाका.",
+    ipqcErrDispositionRequired:
+      "कृपया निर्णय निवडा (स्वीकृत, होल्ड, किंवा नाकारले).",
   },
   ta: {
     statusOkBadge: "இயங்கும் நிலை (OK)",
@@ -601,6 +756,38 @@ const DICTIONARY: Record<WorkerLang, WorkerStrings> = {
     verifiedStaffBadge: "சரிபார்க்கப்பட்ட பணியாளர்",
     duplicatePhotoWarning:
       "நகல் புகைப்படம் கண்டறியப்பட்டு மேலாளர் மதிப்பாய்வுக்குக் குறிக்கப்பட்டது.",
+
+    ipqcBadge: "2-மணிநேர IPQC",
+    ipqcProductMaster: "தயாரிப்பு மாஸ்டர் விவரங்கள்",
+    ipqcProductionDetails: "உற்பத்தி விவரங்கள்",
+    ipqcBatchLotNo: "பேட்ச் / லாட் எண்",
+    ipqcShift: "ஷிப்ட்",
+    ipqcActualWeight: "உண்மையான எடை (g)",
+    ipqcSampleQty: "மாதிரி எண்ணிக்கை",
+    ipqcOperatorName: "ஆபரேட்டர் / ஆய்வாளர்",
+    ipqcVisualDefects: "காட்சி மோல்டிங் குறைபாடுகள்",
+    ipqcMarkAllOk: "அனைத்தையும் OK செய்",
+    ipqcAffectedPcs: "பாதிக்கப்பட்ட எண்ணிக்கை",
+    ipqcDefectSummary: "குறைபாடு சுருக்கம்",
+    ipqcInspectedPcs: "ஆய்வு செய்தவை",
+    ipqcRejectedPcs: "நிராகரித்தவை",
+    ipqcAcceptedPcs: "ஏற்றவை",
+    ipqcRejectionPct: "நிராகரிப்பு %",
+    ipqcDimensions: "முக்கிய அளவீடுகள் (Dimensions)",
+    ipqcFitmentChecks: "பொருத்தம் / கேஜ் ஆய்வு",
+    ipqcPhotoCompare: "மாஸ்டர் vs நேரடி புகைப்படம்",
+    ipqcRemarksSection: "குறிப்புகள் & திருத்த நடவடிக்கை",
+    ipqcDispositionTitle: "முடிவு & கையொப்பம்",
+    ipqcAcceptedBtn: "ஏற்கப்பட்டது / உற்பத்தியைத் தொடரவும்",
+    ipqcHoldBtn: "நிறுத்திவை (Hold)",
+    ipqcRejectedBtn: "நிராகரிக்கப்பட்டது (Rejected)",
+    ipqcCheckedBySig: "ஆய்வாளர் கையொப்பம்",
+    ipqcSubmitReport: "IPQC அறிக்கையைச் சமர்ப்பி",
+    ipqcReportNoLabel: "அறிக்கை எண்",
+    ipqcErrBatchRequired:
+      "சமர்ப்பிக்கும் முன் பேட்ச் / லாட் எண்ணை உள்ளிடவும்.",
+    ipqcErrDispositionRequired:
+      "ஒரு முடிவைத் தேர்ந்தெடுக்கவும் (Accepted, Hold, அல்லது Rejected).",
   },
 };
 

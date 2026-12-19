@@ -144,3 +144,28 @@ Permanent engineering record of production milestones, feature advancements, dat
   - [x] `npx tsc --noEmit` (exit 0)
   - [x] `npm run lint` (0 errors)
   - [x] `npx next build --webpack` (exit 0)
+
+### [TASK-06B] — IPQC Sprint 2: Mobile 2-Hourly IPQC Scan Experience (`/q/[id]`) & Backend Submission Pipeline
+- **Date**: 2026-12-19
+- **Commit Hash**: `pending`
+- **Files Modified / Created**:
+  - `src/lib/ipqc-schema.ts` (`IpqcSubmissionPayload`, `generateIpqcReportNo`, `mapDispositionToEquipmentStatus`, `sanitizeIpqcPayload`, `evaluateWeightTolerance`)
+  - `src/lib/whatsapp.ts` (`buildIpqcWhatsAppAlertUrl`)
+  - `src/lib/qr-utils.ts` (exported shared `uploadInspectionPhoto`)
+  - `src/lib/worker-i18n.ts` (IPQC strings across EN, हिन्दी, తెలుగు, मराठी, தமிழ்)
+  - `src/app/api/worker/submit-inspection/route.ts` (IPQC payload validation, server-side `calculateIpqcSummary` recomputation, `report_no` auto-generation, disposition-to-status mapping, and `inspection_logs` persistence with missing-column fallback)
+  - `src/components/IpqcScanForm.tsx` (375px+ mobile-first 8-section IPQC scan form, collapsible master specs / dimensions / fitment accordions, 1-tap Mark All OK, inline defect breakdown bar chart, Master vs Live GPS-stamped photo comparison, Checked-By signature, and WhatsApp Hold/Rejected escalation)
+  - `src/components/WorkerScanClient.tsx` (strict `isIpqcConfig(record.config_json)` opt-in branch preserving Staff PIN gate and leaving all legacy flows untouched)
+  - `scripts/eval-ipqc-sprint2.ts`, `scripts/run-ipqc-sprint2-evals.mjs`
+- **DB Migrations**: None (uses Sprint 1 `010_ipqc_moulding_inspection.sql`)
+- **Regression Risk Areas**:
+  - **Opt-In Isolation**: `IpqcScanForm` renders strictly when `isIpqcConfig(record.config_json)` is `true` and the Staff PIN gate is unlocked; legacy `url`, `file`, `video_sop`, `paper_form`, and `sop` QRs follow the exact pre-existing `WorkerScanClient` path.
+  - **Security & Ops Pipelines**: IPQC reports submit through `/api/worker/submit-inspection`, preserving 4-digit Staff PIN cookie enforcement, `photo-watermark.ts` GPS stamping, raw SHA-256 `photo_hash` duplicate detection, and `after()` Phase C webhook dispatch (`inspection.failed` triggered via `hold`/`rejected` mapping).
+  - **Untrusted Numeric/JSON Inputs**: `sanitizeIpqcPayload` normalizes negative, `NaN`, `Infinity`, and `rejected > inspected` values server-side before persistence.
+- **Verification Checklist**:
+  - [x] `node scripts/run-ipqc-sprint2-evals.mjs` (5/5 passed)
+  - [x] `node scripts/run-ipqc-sprint1-evals.mjs` (6/6 passed)
+  - [x] `node scripts/run-agent-ops-evals.mjs` (5/5 passed)
+  - [x] `npx tsc --noEmit` (exit 0)
+  - [x] `npm run lint` (0 errors)
+  - [x] `npx next build --webpack` (exit 0)

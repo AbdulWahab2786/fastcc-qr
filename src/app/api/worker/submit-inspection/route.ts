@@ -1,6 +1,13 @@
 import { cookies } from "next/headers";
 import { after, NextResponse } from "next/server";
 import { dispatchPendingWebhookDeliveries } from "@/lib/agent-ops/webhook-dispatcher";
+import {
+  generateIpqcReportNo,
+  isIpqcDisposition,
+  mapDispositionToEquipmentStatus,
+  sanitizeIpqcPayload,
+  type IpqcSubmissionPayload,
+} from "@/lib/ipqc-schema";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasSupabaseEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
@@ -8,7 +15,12 @@ import {
   getVerifiedStaffGrant,
   WORKER_SESSION_COOKIE_NAME,
 } from "@/lib/worker-session";
-import type { EquipmentStatus, InspectionStatus, Json } from "@/types/database";
+import type {
+  EquipmentStatus,
+  InspectionStatus,
+  IpqcDisposition,
+  Json,
+} from "@/types/database";
 
 const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/i;
 const INSPECTION_PHOTOS_PATH_PREFIX =
@@ -50,6 +62,10 @@ interface SubmitInspectionBody {
   photoUrl?: unknown;
   photoHash?: unknown;
   stepResults?: unknown;
+  batch_lot_no?: unknown;
+  disposition?: unknown;
+  ipqc_payload?: unknown;
+  report_no?: unknown;
 }
 
 function isInspectionStatus(val: unknown): val is InspectionStatus {
@@ -95,10 +111,10 @@ export async function POST(request: Request) {
     typeof body.qrCodeId === "string" ? body.qrCodeId.trim() : "";
   const rawInspectorName =
     typeof body.inspectorName === "string" ? body.inspectorName.trim() : "";
-  const status: InspectionStatus = isInspectionStatus(body.status)
+  let status: InspectionStatus = isInspectionStatus(body.status)
     ? body.status
     : "pass";
-  const equipmentStatus: EquipmentStatus = isEquipmentStatus(
+  let equipmentStatus: EquipmentStatus = isEquipmentStatus(
     body.equipmentStatus,
   )
     ? body.equipmentStatus
@@ -114,6 +130,49 @@ export async function POST(request: Request) {
       ? body.photoHash.trim().toLowerCase()
       : null;
   const stepResults = (body.stepResults ?? {}) as Json;
+
+  const hasIpqcPayload =
+    body.ipqc_payload !== undefined && body.ipqc_payload !== null;
+
+  let ipqcReportNo: string | null = null;
+  let ipqcBatchLotNo: string | null = null;
+  let ipqcDisposition: IpqcDisposition | null = null;
+  let sanitizedIpqcPayload: IpqcSubmissionPayload | null = null;
+
+  if (hasIpqcPayload) {
+    const rawBatchLot =
+      typeof body.batch_lot_no === "string" ? body.batch_lot_no.trim() : "";
+    if (!rawBatchLot) {
+      return NextResponse.json(
+        { error: "Batch / Lot No. is required for IPQC inspection." },
+        { status: 400 },
+      );
+    }
+
+    if (!isIpqcDisposition(body.disposition)) {
+      return NextResponse.json(
+        {
+          error:
+            "Valid disposition ('accepted', 'hold', or 'rejected') is required for IPQC inspection.",
+        },
+        { status: 400 },
+      );
+    }
+
+    ipqcBatchLotNo = rawBatchLot.slice(0, 120);
+    ipqcDisposition = body.disposition;
+    sanitizedIpqcPayload = sanitizeIpqcPayload(body.ipqc_payload);
+
+    const rawReportNo =
+      typeof body.report_no === "string" ? body.report_no.trim() : "";
+    ipqcReportNo = rawReportNo
+      ? rawReportNo.slice(0, 48)
+      : generateIpqcReportNo();
+
+    const mappedStatus = mapDispositionToEquipmentStatus(ipqcDisposition);
+    equipmentStatus = mappedStatus.equipment_status;
+    status = mappedStatus.status;
+  }
 
   if (!qrCodeId) {
     return NextResponse.json(
@@ -207,11 +266,25 @@ export async function POST(request: Request) {
     }
   }
 
+  if (!finalInspectorName && sanitizedIpqcPayload?.production.operator_inspector) {
+    finalInspectorName = sanitizedIpqcPayload.production.operator_inspector;
+  }
+
   if (!finalInspectorName) {
     return NextResponse.json(
       { error: "Worker name is required." },
       { status: 400 },
     );
+  }
+
+  if (sanitizedIpqcPayload) {
+    sanitizedIpqcPayload = {
+      ...sanitizedIpqcPayload,
+      production: {
+        ...sanitizedIpqcPayload.production,
+        operator_inspector: finalInspectorName,
+      },
+    };
   }
 
   // Server-authoritative duplicate photo hash detection
@@ -254,17 +327,35 @@ export async function POST(request: Request) {
     step_results: stepResults,
   };
 
+  const ipqcColumns =
+    sanitizedIpqcPayload && ipqcReportNo && ipqcBatchLotNo && ipqcDisposition
+      ? {
+          report_no: ipqcReportNo,
+          batch_lot_no: ipqcBatchLotNo,
+          disposition: ipqcDisposition,
+          ipqc_payload: sanitizedIpqcPayload as unknown as Json,
+        }
+      : {};
+
   let { error: insertError } = await db.from("inspection_logs").insert({
     ...basePayload,
     ...(photoHash ? { photo_hash: photoHash } : {}),
     is_duplicate_photo: isDuplicatePhoto,
     ...(verifiedStaffId ? { verified_staff_id: verifiedStaffId } : {}),
+    ...ipqcColumns,
   });
 
   if (isMissingColumnError(insertError)) {
-    // Allow unlocked worker submissions to succeed even before migration 007 is applied.
-    const retry = await db.from("inspection_logs").insert(basePayload);
+    // Allow submissions to succeed even if optional migration 007/010 columns are not yet applied.
+    const retry = await db.from("inspection_logs").insert({
+      ...basePayload,
+      ...ipqcColumns,
+    });
     insertError = retry.error;
+    if (isMissingColumnError(insertError) && Object.keys(ipqcColumns).length > 0) {
+      const legacyRetry = await db.from("inspection_logs").insert(basePayload);
+      insertError = legacyRetry.error;
+    }
   }
 
   if (insertError) {
@@ -301,5 +392,6 @@ export async function POST(request: Request) {
     inspectorName: finalInspectorName,
     isDuplicatePhoto,
     submittedAt,
+    ...(ipqcReportNo ? { report_no: ipqcReportNo } : {}),
   });
 }

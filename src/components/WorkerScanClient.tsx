@@ -30,9 +30,11 @@ import {
   Wrench,
   XCircle,
 } from "lucide-react";
+import { IpqcScanForm } from "@/components/IpqcScanForm";
 import { SignaturePad } from "@/components/SignaturePad";
 import { trackEvent } from "@/components/AnalyticsProvider";
 import { getScheduleStatus } from "@/lib/inspection-schedule";
+import { isIpqcConfig } from "@/lib/ipqc-schema";
 import { stampInspectionPhoto } from "@/lib/photo-watermark";
 import { createClient } from "@/lib/supabase/client";
 import { buildFaultyWhatsAppAlertUrl } from "@/lib/whatsapp";
@@ -51,6 +53,7 @@ import {
   getQrScanUrl,
   saveLocalInspectionLog,
   saveLocalQrRecord,
+  uploadInspectionPhoto,
 } from "@/lib/qr-utils";
 import type { PaperFormField, VideoSopChecklistItem } from "@/types/ai";
 import type { EquipmentStatus, InspectionStatus, Json } from "@/types/database";
@@ -340,38 +343,6 @@ function toggleIssueChipInNotes(notes: string, chip: string): string {
   return [...segments, chip.trim()].join(", ");
 }
 
-async function uploadInspectionPhoto(
-  supabase: ReturnType<typeof createClient>,
-  shortCode: string,
-  file: File,
-): Promise<string | null> {
-  try {
-    const rawExt = file.name.split(".").pop() ?? "jpg";
-    const safeExt = rawExt.replace(/[^a-zA-Z0-9]/g, "") || "jpg";
-    const fileId =
-      typeof crypto !== "undefined" && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `${Date.now()}`;
-    const storagePath = `${shortCode}/${Date.now()}-${fileId}.${safeExt}`;
-
-    const { error: uploadError } = await supabase.storage
-      .from("inspection-photos")
-      .upload(storagePath, file, {
-        cacheControl: "3600",
-        upsert: false,
-      });
-
-    if (uploadError) return null;
-
-    const { data: publicUrlData } = supabase.storage
-      .from("inspection-photos")
-      .getPublicUrl(storagePath);
-    return publicUrlData.publicUrl || null;
-  } catch {
-    return null;
-  }
-}
-
 export function WorkerScanClient({
   routeId,
   initialRecord,
@@ -410,6 +381,7 @@ export function WorkerScanClient({
           : [];
 
   const isLocalFallback = !initialRecord;
+  const isIpqcMode = isIpqcConfig(record.config_json);
   const parsedConfig = parseConfigJson(record.config_json);
 
   const hasSopOrChecklist =
@@ -1015,15 +987,17 @@ export function WorkerScanClient({
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-action-green">
               <ClipboardCheck className="h-4 w-4" />
-              {effectiveType === "video_sop"
-                ? t.videoSop
-                : effectiveType === "sop"
-                  ? t.sopAndChecklist
-                  : effectiveType === "paper_form"
-                    ? t.digitalForm
-                    : effectiveType === "url"
-                      ? t.operationalLink
-                      : t.shopFloorReference}
+              {isIpqcMode
+                ? t.ipqcBadge
+                : effectiveType === "video_sop"
+                  ? t.videoSop
+                  : effectiveType === "sop"
+                    ? t.sopAndChecklist
+                    : effectiveType === "paper_form"
+                      ? t.digitalForm
+                      : effectiveType === "url"
+                        ? t.operationalLink
+                        : t.shopFloorReference}
             </span>
             <span className="rounded border border-border bg-canvas-muted px-2 py-0.5 font-mono text-xs text-ink-muted">
               {record.short_code}
@@ -1086,7 +1060,24 @@ export function WorkerScanClient({
           ) : null}
         </header>
 
-        {confirmation ? (
+        {isIpqcMode && isPinUnlocked ? (
+          <IpqcScanForm
+            record={record}
+            isLocalFallback={isLocalFallback}
+            isDemoFallback={isDemoFallback}
+            supabaseConfigured={supabaseConfigured}
+            verifiedStaffName={verifiedStaffName}
+            pinLockRequired={initialPinLock.required}
+            managerWhatsapp={parsedConfig.managerWhatsapp}
+            langLegacyKey={activeLangMeta.legacyKey}
+            t={t}
+            onPinRequired={() => setIsPinUnlocked(false)}
+            onSubmittedSuccess={(nextStatus, nextAt) => {
+              setReportedStatus(nextStatus);
+              setReportedInspectedAt(nextAt);
+            }}
+          />
+        ) : confirmation ? (
           <section className="rounded-xl border-2 border-action-green bg-surface p-6 text-center">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-action-green/10 text-action-green">
               <CheckCircle2 className="h-8 w-8" />
@@ -1219,7 +1210,7 @@ export function WorkerScanClient({
           </section>
         ) : (
           <>
-            {isSopChecklistMode ? (
+            {!isIpqcMode && isSopChecklistMode ? (
               <>
                 <section className="space-y-3">
                   <h2 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
@@ -1531,7 +1522,7 @@ export function WorkerScanClient({
               </section>
             ) : null}
 
-            {isSopChecklistMode || effectiveType === "paper_form" ? (
+            {isSopChecklistMode || effectiveType === "paper_form" || isIpqcMode ? (
               !isPinUnlocked ? (
                 <section
                   aria-label={t.pinGateTitle}
