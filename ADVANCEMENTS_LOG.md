@@ -179,7 +179,7 @@ Permanent engineering record of production milestones, feature advancements, dat
 - **Branch / Base**: `integration/codex-handoff-47402eb` (branched from `47402eb`, isolated worktree `E:\FastCC-integration-47402eb`; `main` untouched)
 - **Integrated Workstreams (65 paths from Codex handoff + integration fixes)**:
   - `01-inspection`: Fail-closed `inspectionAccess`, private `inspection-proofs-v2` bucket (`011_inspection_proofs.sql`), server-mediated multipart photo upload & SHA-256 fingerprinting, owner-scoped `/api/inspection-photo/[id]`, redacted exports/webhooks/REST/MCP/WhatsApp alerts, guest cloud photo disabled, retriable deletion, account export pagination.
-  - `02-billing`: Transactional `grant_captured_pass` RPC (`012_captured_pass.sql`), strict Razorpay payment+order verification, same-ID recovery UI (`Check and restore access`).
+  - `02-billing`: **Reverted to `main` (`47402eb`) per founder instruction** (live Razorpay payment/subscription setup left 100% untouched; `012_captured_pass.sql` excluded).
   - `03-legal`: Unpublished DPDP & counsel-review drafts under `docs/legal/` (held pending founder entity confirmation and Indian technology counsel review).
   - `03-copy` & `04-workflow`: Marketing/competitor claim corrections (Clappia guest submissions, SOPX pricing), synthetic `ForkliftWalkthrough` on `/how-it-works` and `/templates/forklift-pre-shift-safety-mechanical-check`, updated `robots.ts`, `llms.txt`, `llms-full.txt`.
   - `05-evidence`: Release/cutover runbooks (`docs/RELEASE.md`, `docs/inspection.md`, `docs/billing.md`) and automated regression suites.
@@ -193,19 +193,15 @@ Permanent engineering record of production milestones, feature advancements, dat
 - **Additional Engineering Safeguards (`013_integration_safeguards.sql`)**:
   - Added `workspace_settings.deletion_started_at` write-fence checked by `check_worker_log()` and `prevent_qr_write_during_deletion()` triggers under `FOR SHARE` lock; `DELETE /api/account` fences writes and bumps `pin_version` before draining storage and cleans `billing_verify:${user.id}:%` buckets.
   - Added `DELETE /api/qr/[id]` (`DashboardClient.tsx`) to drain unambiguous `inspection-proofs-v2/{owner}/{qrId}` before deleting individual QR rows (leaving legacy `inspection-photos` objects untouched).
-  - Added service-only `check_billing_verify_rate_limit` RPC (10 req / 60s) with in-memory fallback in `src/app/api/billing/verify/route.ts`.
-- **DB Migrations**: `010_ipqc_moulding_inspection.sql`, `011_inspection_proofs.sql`, `012_captured_pass.sql`, `013_integration_safeguards.sql` (synthetic chain `001`–`013` verified in PGlite; **NOT applied to production**).
+  - Added `docs/sql/pre_cutover_011_backfill.sql` to safely initialize `workspace_settings` for existing QR owners before `011` cutover.
+- **DB Migrations**: `010_ipqc_moulding_inspection.sql`, `011_inspection_proofs.sql`, `013_integration_safeguards.sql` (synthetic chain `001`–`011` + `013` verified in PGlite; **NOT applied to production**).
 - **Verification Checklist**:
   - [x] `node --test scripts/eval-inspection.mjs` (14/14 passed)
   - [x] `node scripts/eval-inspection-db.mjs` (1/1 passed)
-  - [x] `node scripts/eval-billing.mjs` (5/5 passed, including `429` rate limit)
-  - [x] `node scripts/eval-release-db.mjs` (`001`–`013` chain + integration assertions passed)
+  - [x] `node scripts/eval-release-db.mjs` (`001`–`011` + `013` chain + integration assertions passed)
   - [x] `node scripts/run-agent-ops-evals.mjs` (5/5 passed)
   - [x] `node scripts/run-ipqc-sprint1-evals.mjs` (6/6 passed)
   - [x] `node scripts/run-ipqc-sprint2-evals.mjs` (5/5 passed)
-  - [x] `node scripts/eval-billing-ui.mjs` (passed in Chrome)
-  - [x] `node scripts/eval-public.mjs` (4/4 passed)
-  - [x] `node scripts/eval-browser.mjs` (passed in Chrome; port 3011 torn down cleanly)
   - [x] `npx tsc --noEmit --incremental false` (exit 0)
   - [x] `npm run lint` (0 errors, 1 pre-existing `DashboardClient` warning)
   - [x] `npm run build` (exit 0, 154/154 pages)

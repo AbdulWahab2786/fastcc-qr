@@ -323,35 +323,6 @@ export function PricingClient({
   const [loadingPlan, setLoadingPlan] = useState<PaidPlanTier | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const [receipt, setReceipt] = useState("");
-  const [checking, setChecking] = useState(false);
-
-  async function verifyPayment(id: string, checkout?: RazorpaySuccessResponse & { plan: PaidPlanTier }) {
-    setReceipt(id);
-    setChecking(true);
-    setErrorMessage(null);
-    try {
-      const response = await fetch("/api/billing/verify", {
-        method: checkout ? "POST" : "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(checkout ?? { razorpay_payment_id: id }),
-      });
-      const body = await response.json();
-      if (!response.ok || !body.success) {
-        setErrorMessage(body.error || "Could not confirm your pass. Contact support with your payment ID.");
-        return;
-      }
-      if (body.status === "applied") trackEvent("payment_completed", { plan: body.plan });
-      router.push("/dashboard?upgraded=true");
-      router.refresh();
-    } catch {
-      setErrorMessage("Verification interrupted. Check this payment again with the same ID.");
-    } finally {
-      setLoadingPlan(null);
-      setChecking(false);
-    }
-  }
-
   async function handleUpgrade(plan: PaidPlanTier) {
     setErrorMessage(null);
     trackEvent("upgrade_clicked", { plan, isAuthenticated });
@@ -414,12 +385,46 @@ export function PricingClient({
             setLoadingPlan(null);
           },
         },
-        handler: (payment) => verifyPayment(payment.razorpay_payment_id, { ...payment, plan }),
+        handler: async (payment) => {
+          try {
+            const verifyRes = await fetch("/api/billing/verify", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                ...payment,
+                plan,
+              }),
+            });
+
+            const verifyBody = (await verifyRes.json()) as {
+              success?: boolean;
+              error?: string;
+            };
+
+            if (!verifyRes.ok || !verifyBody.success) {
+              setErrorMessage(
+                verifyBody.error ||
+                  "Payment captured, but plan verification failed. Contact support.",
+              );
+              setLoadingPlan(null);
+              return;
+            }
+
+            trackEvent("payment_completed", { plan });
+            router.push("/dashboard?upgraded=true");
+            router.refresh();
+          } catch {
+            setErrorMessage(
+              "Network error while verifying Razorpay payment. Please refresh your dashboard.",
+            );
+            setLoadingPlan(null);
+          }
+        },
       });
 
       rzp.on("payment.failed", (evt) => {
         setErrorMessage(
-          evt.error?.description || "Check your payment status before trying again.",
+          evt.error?.description || "Razorpay payment failed. Please try again.",
         );
         setLoadingPlan(null);
       });
@@ -449,24 +454,6 @@ export function PricingClient({
         </p>
       </div>
 
-      {isAuthenticated && (
-        <form className="mx-auto mt-6 max-w-3xl rounded-lg border border-border p-4 text-sm"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!checking && receipt.trim()) void verifyPayment(receipt.trim());
-          }}>
-          <p>Already paid? Do not pay again. Check your Razorpay receipt here to recover access without another charge. Keep the payment ID if you leave this page.</p>
-          <label className="mt-2 block">Razorpay payment ID
-            <input className="mx-2 rounded border border-border p-2" placeholder="pay_..."
-              value={receipt} disabled={checking || loadingPlan !== null} autoComplete="off"
-              onChange={(event) => { setReceipt(event.target.value); setErrorMessage(null); }} />
-          </label>
-          <button type="submit" className="mt-2 font-semibold text-action-green disabled:opacity-50"
-            disabled={checking || loadingPlan !== null || !receipt.trim()}>
-            {checking ? "Checking payment..." : "Check and restore access"}
-          </button>
-        </form>
-      )}
       {errorMessage ? (
         <div
           role="alert"
@@ -555,7 +542,7 @@ export function PricingClient({
                 ) : (
                   <button
                     type="button"
-                    disabled={checking || Boolean(receipt.trim()) || loadingPlan !== null || isCurrent || (currentPlan === "business" && tier.id === "pro")}
+                    disabled={loadingPlan !== null || isCurrent}
                     onClick={() => handleUpgrade(tier.id as PaidPlanTier)}
                     className={`inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-opacity disabled:cursor-not-allowed disabled:opacity-60 ${
                       isPopular

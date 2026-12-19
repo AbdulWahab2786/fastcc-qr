@@ -1,6 +1,5 @@
--- Integration Safeguards (Requires 008, 010, 011, 012)
--- 1. Account deletion write-fencing on workspace_settings (prevents concurrent uploads/inserts during deletion).
--- 2. Dedicated DB-backed rate limiter RPC for Razorpay payment verification & recovery.
+-- Integration Safeguards (Requires 010, 011)
+-- Account deletion write-fencing on workspace_settings (prevents concurrent uploads/inserts during deletion).
 begin;
 
 alter table public.workspace_settings
@@ -70,58 +69,5 @@ drop trigger if exists prevent_qr_write_during_deletion on public.qr_codes;
 create trigger prevent_qr_write_during_deletion
   before insert or update on public.qr_codes
   for each row execute function public.prevent_qr_write_during_deletion();
-
-create or replace function public.check_billing_verify_rate_limit(
-  p_user_id uuid,
-  p_limit integer default 10,
-  p_window_seconds integer default 60
-)
-returns table (
-  allowed boolean,
-  remaining integer,
-  reset_at timestamptz
-)
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_now timestamptz := now();
-  v_window_sec integer := greatest(1, coalesce(p_window_seconds, 60));
-  v_limit integer := greatest(1, coalesce(p_limit, 10));
-  v_bucket_epoch bigint;
-  v_bucket_key text;
-  v_reset timestamptz;
-  v_count integer;
-begin
-  v_bucket_epoch := floor(extract(epoch from v_now) / v_window_sec)::bigint * v_window_sec;
-  v_bucket_key := 'billing_verify:' || p_user_id::text || ':' || v_bucket_epoch::text;
-  v_reset := to_timestamp(v_bucket_epoch + v_window_sec);
-
-  insert into public.api_rate_limits (bucket_key, window_start, request_count)
-  values (v_bucket_key, to_timestamp(v_bucket_epoch), 1)
-  on conflict (bucket_key) do update
-    set request_count = public.api_rate_limits.request_count + 1
-  returning request_count into v_count;
-
-  -- Keep table small by opportunistically deleting expired billing buckets.
-  if random() < 0.05 then
-    delete from public.api_rate_limits
-    where bucket_key like 'billing_verify:%'
-      and window_start < v_now - make_interval(secs => v_window_sec * 5);
-  end if;
-
-  return query
-    select
-      (v_count <= v_limit),
-      greatest(0, v_limit - v_count),
-      v_reset;
-end;
-$$;
-
-revoke all on function public.check_billing_verify_rate_limit(uuid, integer, integer)
-  from public, anon, authenticated;
-grant execute on function public.check_billing_verify_rate_limit(uuid, integer, integer)
-  to service_role;
 
 commit;

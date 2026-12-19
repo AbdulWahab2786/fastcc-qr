@@ -117,10 +117,6 @@ export async function DELETE(request: Request) {
         .from("api_rate_limits")
         .delete()
         .like("bucket_key", `api:${user.id}:%`),
-      admin
-        .from("api_rate_limits")
-        .delete()
-        .like("bucket_key", `billing_verify:${user.id}:%`),
     ]);
 
     const failedDelete = deletions.find((res) => res.error);
