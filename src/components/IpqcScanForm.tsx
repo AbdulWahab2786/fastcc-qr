@@ -49,13 +49,8 @@ import {
   getQrScanUrl,
   saveLocalInspectionLog,
   saveLocalQrRecord,
-  uploadInspectionPhoto,
 } from "@/lib/qr-utils";
-import { createClient } from "@/lib/supabase/client";
-import {
-  buildIpqcWhatsAppAlertUrl,
-  sanitizeWhatsAppNumber,
-} from "@/lib/whatsapp";
+import { buildIpqcWhatsAppAlertUrl } from "@/lib/whatsapp";
 import type { WorkerStrings } from "@/lib/worker-i18n";
 import type {
   EquipmentStatus,
@@ -66,6 +61,7 @@ import type { QrCodeRow } from "@/types/qr";
 
 interface IpqcScanFormProps {
   record: QrCodeRow;
+  allowPhoto?: boolean;
   isLocalFallback: boolean;
   isDemoFallback: boolean;
   supabaseConfigured: boolean;
@@ -98,7 +94,6 @@ interface IpqcConfirmationState {
   submittedAt: string;
   savedLocally: boolean;
   photoName: string | null;
-  photoUrl: string | null;
   isDuplicatePhoto: boolean;
   signatureDataUrl: string | null;
 }
@@ -234,11 +229,11 @@ function CheckStatusToggle({
 
 export function IpqcScanForm({
   record,
+  allowPhoto = true,
   isLocalFallback,
   isDemoFallback,
   supabaseConfigured,
   verifiedStaffName,
-  pinLockRequired,
   managerWhatsapp,
   langLegacyKey,
   t,
@@ -290,7 +285,6 @@ export function IpqcScanForm({
   const [actualPhotoLocation, setActualPhotoLocation] = useState("");
   const [proofPhotoName, setProofPhotoName] = useState<string | null>(null);
   const [proofPhotoFile, setProofPhotoFile] = useState<File | null>(null);
-  const [rawPhotoHash, setRawPhotoHash] = useState<string | null>(null);
   const [proofPhotoPreview, setProofPhotoPreview] = useState<string | null>(
     null,
   );
@@ -444,7 +438,7 @@ export function IpqcScanForm({
     setIsStampingPhoto(true);
     setProofPhotoName(file.name);
 
-    const { stampedFile, rawHash } = await stampInspectionPhoto(file, {
+    const { stampedFile } = await stampInspectionPhoto(file, {
       assetTitle: specs.product_name_part_no || record.title,
       staffName: effectiveOperatorName.trim() || undefined,
     });
@@ -452,7 +446,6 @@ export function IpqcScanForm({
 
     setProofPhotoName(stampedFile.name);
     setProofPhotoFile(stampedFile);
-    setRawPhotoHash(rawHash);
     setIsStampingPhoto(false);
 
     const reader = new FileReader();
@@ -545,41 +538,35 @@ export function IpqcScanForm({
     } as unknown as Json;
 
     setIsSubmitting(true);
-    let savedLocally = isLocalFallback || !supabaseConfigured;
+    const savedLocally = isLocalFallback || !supabaseConfigured;
     let submittedAt = new Date().toISOString();
     let reportNo = generateIpqcReportNo();
-    let uploadedPhotoUrl: string | null = null;
     let isDuplicatePhoto = false;
     let finalInspectorName = trimmedOperator;
 
     if (!savedLocally) {
       try {
-        const supabase = createClient();
-        uploadedPhotoUrl = proofPhotoFile
-          ? await uploadInspectionPhoto(
-              supabase,
-              record.short_code,
-              proofPhotoFile,
-            )
-          : null;
-
-        const submitRes = await fetch("/api/worker/submit-inspection", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
+        const form = new FormData();
+        form.set(
+          "inspection",
+          JSON.stringify({
             qrCodeId: record.id,
             inspectorName: trimmedOperator,
             status: mapped.status,
             equipmentStatus: mapped.equipment_status,
             notes: sanitizedPayload.remarks.observation_action_taken || null,
-            photoUrl: uploadedPhotoUrl,
-            photoHash: rawPhotoHash,
             stepResults: stepResultsPayload,
             batch_lot_no: trimmedBatchLot,
             disposition,
             ipqc_payload: sanitizedPayload,
             report_no: reportNo,
           }),
+        );
+        if (allowPhoto && proofPhotoFile) form.set("photo", proofPhotoFile);
+
+        const submitRes = await fetch("/api/worker/submit-inspection", {
+          method: "POST",
+          body: form,
         });
 
         if (submitRes.status === 401) {
@@ -590,18 +577,29 @@ export function IpqcScanForm({
           setIsSubmitting(false);
           if (errBody.pinRequired) {
             onPinRequired();
+            window.location.reload();
           }
           setSubmitError(errBody.error || t.pinGateTitle);
           return;
         }
 
         if (!submitRes.ok) {
-          if (pinLockRequired) {
-            setIsSubmitting(false);
-            setSubmitError("Could not submit IPQC report. Please try again.");
-            return;
-          }
-          savedLocally = true;
+          setIsSubmitting(false);
+          const failure = await submitRes.json().catch(() => null);
+          const reference =
+            typeof failure?.reference === "string"
+              ? " Reference: " + failure.reference
+              : "";
+          const message =
+            submitRes.status === 413
+              ? "Photo too large. Choose a smaller image and retry."
+              : submitRes.status === 422
+                ? "Guest QRs cannot store photos. Submit without a photo or ask for a workspace QR."
+                : submitRes.status === 409
+                  ? "Workspace deletion is in progress. Submissions are disabled."
+                  : "IPQC report not confirmed. Check with your supervisor before retrying.";
+          setSubmitError(message + reference);
+          return;
         } else {
           const okBody = (await submitRes.json()) as {
             inspectorName?: string;
@@ -615,12 +613,11 @@ export function IpqcScanForm({
           if (okBody.report_no) reportNo = okBody.report_no;
         }
       } catch {
-        if (pinLockRequired) {
-          setIsSubmitting(false);
-          setSubmitError("Network error while submitting. Please try again.");
-          return;
-        }
-        savedLocally = true;
+        setIsSubmitting(false);
+        setSubmitError(
+          "Network error. Check with your supervisor before retrying.",
+        );
+        return;
       }
     }
 
@@ -661,7 +658,6 @@ export function IpqcScanForm({
       submittedAt,
       savedLocally,
       photoName: proofPhotoName,
-      photoUrl: uploadedPhotoUrl,
       isDuplicatePhoto,
       signatureDataUrl,
     });
@@ -687,7 +683,6 @@ export function IpqcScanForm({
     setActualPhotoLocation("");
     setProofPhotoName(null);
     setProofPhotoFile(null);
-    setRawPhotoHash(null);
     setProofPhotoPreview(null);
     setObservationActionTaken("");
     setReinspectionResult("");
@@ -700,11 +695,9 @@ export function IpqcScanForm({
 
   if (confirmation) {
     const dispMeta = getDispositionMeta(confirmation.disposition);
-    const hasManagerWhatsapp = Boolean(sanitizeWhatsAppNumber(managerWhatsapp));
     const showWhatsappEscalation =
-      (confirmation.disposition === "hold" ||
-        confirmation.disposition === "rejected") &&
-      hasManagerWhatsapp;
+      confirmation.disposition === "hold" ||
+      confirmation.disposition === "rejected";
 
     return (
       <section className="rounded-xl border-2 border-action-green bg-surface p-5 text-center">
@@ -810,7 +803,9 @@ export function IpqcScanForm({
                     : t.maintenanceNeededTitle}
                 </p>
                 <p className="mt-0.5 text-xs text-ink-muted">
-                  Pre-filled IPQC alert ready for {managerWhatsapp}.
+                  {managerWhatsapp
+                    ? `Pre-filled IPQC alert ready for ${managerWhatsapp}.`
+                    : "Opens WhatsApp with a pre-filled IPQC report so you can pick your supervisor or QA group."}
                 </p>
               </div>
             </div>
@@ -825,7 +820,6 @@ export function IpqcScanForm({
                 heldQty: confirmation.heldQty,
                 workerName: confirmation.inspectorName,
                 timestampIso: confirmation.submittedAt,
-                photoUrl: confirmation.photoUrl,
                 viewLogUrl: getQrScanUrl(record.short_code),
               })}
               target="_blank"
@@ -1671,6 +1665,20 @@ export function IpqcScanForm({
           </div>
         </div>
 
+        <div className="rounded-lg border border-border bg-canvas px-3 py-2 text-xs leading-relaxed text-ink-muted">
+          This inspection records your name, responses and any signature you provide.{" "}
+          {allowPhoto
+            ? "Optional photo proof may include your location if you allow GPS."
+            : "Photo capture is unavailable for guest QRs."}{" "}
+          <Link
+            href="/privacy"
+            className="font-medium text-ink underline hover:text-utility-blue"
+          >
+            Privacy Policy
+          </Link>
+        </div>
+
+        {allowPhoto ? (
         <label className="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-canvas px-4 text-sm font-semibold text-ink transition-colors hover:bg-canvas-muted">
           {isStampingPhoto ? (
             <Loader2 className="h-5 w-5 animate-spin text-utility-blue" />
@@ -1692,6 +1700,11 @@ export function IpqcScanForm({
             className="sr-only"
           />
         </label>
+        ) : (
+          <p className="text-xs text-ink-muted">
+            Photo capture requires a workspace QR. Ask your supervisor for one if photo proof is required.
+          </p>
+        )}
 
         <div>
           <label

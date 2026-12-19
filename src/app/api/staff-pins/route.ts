@@ -71,7 +71,7 @@ export async function GET() {
     return migrationPendingResponse();
   }
 
-  if (staffError) {
+  if (staffError || settingsError || !settings) {
     return NextResponse.json(
       { error: "Failed to load staff access settings." },
       { status: 500 },
@@ -104,7 +104,8 @@ export async function POST(request: Request) {
   }
 
   if (body.action === "toggle_require_pin") {
-    const nextRequire = Boolean(body.requireStaffPin);
+    if (typeof body.requireStaffPin !== "boolean") return NextResponse.json({ error: "Choose a PIN policy." }, { status: 400 });
+    const nextRequire = body.requireStaffPin;
     const { data, error: upsertError } = await supabase
       .from("workspace_settings")
       .upsert(
@@ -140,17 +141,12 @@ export async function POST(request: Request) {
       .eq("owner_id", user.id)
       .maybeSingle();
 
-    const nextVersion = (current?.pin_version ?? 1) + 1;
+    if (!current) return NextResponse.json({ error: "Policy unavailable." }, { status: 503 });
     const { data, error: upsertError } = await supabase
       .from("workspace_settings")
-      .upsert(
-        {
-          owner_id: user.id,
-          require_staff_pin: current?.require_staff_pin ?? false,
-          pin_version: nextVersion,
-        },
-        { onConflict: "owner_id" },
-      )
+      .update({ pin_version: current.pin_version + 1 })
+      .eq("owner_id", user.id)
+      .eq("pin_version", current.pin_version)
       .select("require_staff_pin, pin_version")
       .single();
 
@@ -273,25 +269,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: updateError.message }, { status: 500 });
   }
 
-  // Rotate pin_version whenever a staff PIN changes so old 30-day worker cookies are invalidated.
-  if (updates.pin_hash) {
-    const { data: currentSettings } = await supabase
-      .from("workspace_settings")
-      .select("pin_version, require_staff_pin")
-      .eq("owner_id", user.id)
-      .maybeSingle();
-
-    const nextVersion = (currentSettings?.pin_version ?? 1) + 1;
-    await supabase.from("workspace_settings").upsert(
-      {
-        owner_id: user.id,
-        require_staff_pin: currentSettings?.require_staff_pin ?? false,
-        pin_version: nextVersion,
-      },
-      { onConflict: "owner_id" },
-    );
-  }
-
+  // Migration 011 rotates the version atomically on credential or active state changes.
   return NextResponse.json({ staff: updated });
 }
 

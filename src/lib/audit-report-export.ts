@@ -1,3 +1,4 @@
+import { inspectionLink } from "@/lib/inspection-link";
 import { jsPDF } from "jspdf";
 import { getAuditPdfMaxLogs } from "@/lib/billing/constants";
 import type { EquipmentStatus, Json, PlanTier } from "@/types/database";
@@ -16,7 +17,7 @@ export const AUDIT_DATE_RANGE_OPTIONS: {
 
 const SIGNATURE_DATA_URL_PATTERN =
   /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;
-const SAFE_HTTP_URL_PATTERN = /^https?:\/\//i;
+
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 const A4_WIDTH_MM = 210;
@@ -240,7 +241,7 @@ export interface AuditPdfExportOptions {
 
 /**
  * Generates and downloads an executive A4 Compliance Audit Report PDF
- * (FSSAI / ISO ready) with KPI summary, chronological logs, photo links,
+ * with KPI summary, chronological logs, photo links,
  * embedded worker digital signatures, and plan-gated FastCC QR footer.
  */
 export function exportAuditReportPdf(
@@ -291,7 +292,7 @@ export function exportAuditReportPdf(
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8);
   doc.setTextColor(37, 99, 235);
-  doc.text("FSSAI / ISO COMPLIANCE AUDIT RECORD", MARGIN_X_MM, cursorY);
+  doc.text("INSPECTION RECORD", MARGIN_X_MM, cursorY);
 
   // Current Status Badge on Top Right
   const badgeW = 34;
@@ -446,10 +447,8 @@ export function exportAuditReportPdf(
         [rawNotes, stepSummary].filter(Boolean).join(" | ") ||
           "No notes recorded.",
       );
-      const safePhotoUrl =
-        log.photo_url && SAFE_HTTP_URL_PATTERN.test(log.photo_url.trim())
-          ? log.photo_url.trim()
-          : null;
+      const path = inspectionLink(log);
+      const safePhotoUrl = path ? new URL(path, window.location.origin).href : null;
       const isDuplicatePhoto = log.is_duplicate_photo === true;
 
       const dateObj = new Date(log.created_at);
@@ -703,7 +702,7 @@ export function exportAuditReportCsv(
       log.inspector_name,
       statusLabel,
       combinedNotes,
-      log.photo_url ?? "",
+      inspectionLink(log) ?? "",
       log.is_duplicate_photo ? "Yes" : "No",
       signedLabel,
     ]

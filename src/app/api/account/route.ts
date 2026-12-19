@@ -4,47 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { hasSupabaseEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 
-const INSPECTION_PHOTOS_BUCKET = "inspection-photos";
-
-async function removeStoragePrefix(
-  admin: NonNullable<ReturnType<typeof createAdminClient>>,
-  bucket: string,
-  prefix: string,
-): Promise<void> {
-  let offset = 0;
-  const pageSize = 100;
-
-  while (true) {
-    const { data: items, error } = await admin.storage
-      .from(bucket)
-      .list(prefix, { limit: pageSize, offset });
-
-    if (error || !items || items.length === 0) {
-      break;
-    }
-
-    const pathsToRemove: string[] = [];
-    for (const item of items) {
-      if (!item.name) continue;
-      const fullPath = `${prefix}/${item.name}`;
-      // In Supabase Storage, folders have id === null
-      if (item.id === null) {
-        await removeStoragePrefix(admin, bucket, fullPath);
-      } else {
-        pathsToRemove.push(fullPath);
-      }
-    }
-
-    if (pathsToRemove.length > 0) {
-      await admin.storage.from(bucket).remove(pathsToRemove);
-    }
-
-    if (items.length < pageSize) {
-      break;
-    }
-    offset += pageSize;
-  }
-}
+import { PRIVATE_BUCKET, removeStoragePrefix } from "@/lib/inspection-photo";
 
 export async function DELETE(request: Request) {
   if (!hasSupabaseEnv()) {
@@ -104,42 +64,46 @@ export async function DELETE(request: Request) {
   }
 
   try {
-    // 1. Fetch user's QR codes so we can remove their storage objects and rows.
-    const { data: userQrs, error: qrFetchError } = await admin
-      .from("qr_codes")
-      .select("id, short_code")
-      .eq("user_id", user.id);
-
-    if (qrFetchError) {
-      return NextResponse.json(
-        { error: "Failed to load account QR codes for deletion." },
-        { status: 500 },
-      );
+    // 1. Fence workspace writes & revoke active staff sessions before draining storage.
+    // On retry, deletion_started_at remains set so no concurrent upload/insert can slip in.
+    const { data: currentWs, error: wsReadError } = await admin
+      .from("workspace_settings")
+      .select("pin_version, deletion_started_at")
+      .eq("owner_id", user.id)
+      .maybeSingle();
+    if (wsReadError) throw new Error("Workspace policy lookup failed");
+    if (currentWs) {
+      const nextPinVersion =
+        Number.isSafeInteger(currentWs.pin_version) && currentWs.pin_version >= 1
+          ? currentWs.pin_version + 1
+          : 2;
+      const { error: fenceError } = await admin
+        .from("workspace_settings")
+        .update({
+          deletion_started_at:
+            currentWs.deletion_started_at ?? new Date().toISOString(),
+          pin_version: nextPinVersion,
+        })
+        .eq("owner_id", user.id);
+      if (fenceError) throw new Error("Workspace fence failed");
     }
 
-    // 2. Remove all inspection photo objects under each short_code prefix.
-    for (const qr of userQrs ?? []) {
-      if (qr.short_code) {
-        await removeStoragePrefix(
-          admin,
-          INSPECTION_PHOTOS_BUCKET,
-          qr.short_code,
-        );
+    // 2. Drain storage before removing the QR index. A failed batch can safely retry.
+    await removeStoragePrefix(admin, PRIVATE_BUCKET, user.id);
+    for (;;) {
+      const { data: qrs, error } = await admin.from("qr_codes")
+        .select("id,short_code").eq("user_id", user.id).order("id").limit(50);
+      if (error || !qrs) throw new Error("QR inventory failed");
+      if (!qrs.length) break;
+      for (const qr of qrs) {
+        await removeStoragePrefix(admin, "inspection-photos", qr.short_code);
       }
+      const deleted = await admin.from("qr_codes").delete().eq("user_id", user.id)
+        .in("id", qrs.map((qr) => qr.id)).select("id");
+      if (deleted.error || deleted.data?.length !== qrs.length) throw new Error("QR deletion incomplete");
     }
-
-    // 3. Explicitly delete qr_codes (cascades sop_steps & inspection_logs).
-    // Do NOT rely on auth.admin.deleteUser because qr_codes.user_id is ON DELETE SET NULL.
-    const { error: qrDeleteError } = await admin
-      .from("qr_codes")
-      .delete()
-      .eq("user_id", user.id);
-    if (qrDeleteError) {
-      return NextResponse.json(
-        { error: "Failed to delete QR codes." },
-        { status: 500 },
-      );
-    }
+    // 3. Re-drain private bucket to catch any upload that started before fencing.
+    await removeStoragePrefix(admin, PRIVATE_BUCKET, user.id);
 
     // 4. Delete all remaining user-owned workspace & billing records.
     const deletions = await Promise.all([
@@ -153,6 +117,10 @@ export async function DELETE(request: Request) {
         .from("api_rate_limits")
         .delete()
         .like("bucket_key", `api:${user.id}:%`),
+      admin
+        .from("api_rate_limits")
+        .delete()
+        .like("bucket_key", `billing_verify:${user.id}:%`),
     ]);
 
     const failedDelete = deletions.find((res) => res.error);
@@ -190,7 +158,7 @@ export async function DELETE(request: Request) {
     return response;
   } catch {
     return NextResponse.json(
-      { error: "Unexpected error during account deletion." },
+      { error: "Deletion incomplete. Retry with the same account or contact support." },
       { status: 500 },
     );
   }

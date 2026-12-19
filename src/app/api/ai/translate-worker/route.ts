@@ -1,3 +1,4 @@
+import { inspectionAccess } from "@/lib/inspection-access";
 import { cookies, headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { Type, type Schema } from "@google/genai";
@@ -7,7 +8,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { hasSupabaseEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 import {
-  getVerifiedStaffGrant,
   WORKER_SESSION_COOKIE_NAME,
 } from "@/lib/worker-session";
 
@@ -146,7 +146,7 @@ export async function POST(request: Request) {
       data: { user },
     } = await supabase.auth.getUser();
 
-    if (user) {
+    if (user && !qrCodeId) {
       rateLimitKey = `translate:user:${user.id}`;
     } else {
       if (!qrCodeId) {
@@ -157,7 +157,8 @@ export async function POST(request: Request) {
       }
 
       const admin = createAdminClient();
-      const db = admin ?? supabase;
+      if (!admin) return NextResponse.json({ error: "Unavailable" }, { status: 503 });
+      const db = admin;
       const { data: qrRow, error: qrError } = await db
         .from("qr_codes")
         .select("id, user_id")
@@ -171,58 +172,10 @@ export async function POST(request: Request) {
         );
       }
 
-      if (qrRow.user_id) {
-        let requirePin = false;
-        let pinVersion = 1;
-
-        if (admin) {
-          const { data: ws } = await admin
-            .from("workspace_settings")
-            .select("require_staff_pin, pin_version")
-            .eq("owner_id", qrRow.user_id)
-            .maybeSingle();
-          requirePin = ws?.require_staff_pin ?? false;
-          pinVersion = ws?.pin_version ?? 1;
-        } else {
-          const { data: reqRows } = await db.rpc("get_qr_pin_requirement", {
-            p_owner_id: qrRow.user_id,
-          });
-          const first = Array.isArray(reqRows) ? reqRows[0] : null;
-          requirePin = first?.require_staff_pin ?? false;
-          pinVersion = first?.pin_version ?? 1;
-        }
-
-        if (requirePin) {
-          const cookieStore = await cookies();
-          const rawCookie = cookieStore.get(WORKER_SESSION_COOKIE_NAME)?.value;
-          const grant = getVerifiedStaffGrant(
-            rawCookie,
-            qrRow.user_id,
-            pinVersion,
-          );
-          if (!grant) {
-            return NextResponse.json(
-              { error: "Staff PIN verification required.", pinRequired: true },
-              { status: 401 },
-            );
-          }
-
-          if (admin) {
-            const { data: activeStaff } = await admin
-              .from("staff_pins")
-              .select("is_active")
-              .eq("id", grant.staffId)
-              .eq("owner_id", qrRow.user_id)
-              .maybeSingle();
-
-            if (!activeStaff || !activeStaff.is_active) {
-              return NextResponse.json(
-                { error: "Staff PIN access has been revoked.", pinRequired: true },
-                { status: 401 },
-              );
-            }
-          }
-        }
+      const cookie = (await cookies()).get(WORKER_SESSION_COOKIE_NAME)?.value;
+      const access = await inspectionAccess(admin, qrRow.user_id, cookie);
+      if (access.status !== 200) {
+        return NextResponse.json({ error: "Could not verify worker access." }, { status: access.status });
       }
 
       const hdrs = await headers();

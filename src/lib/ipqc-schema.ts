@@ -506,6 +506,9 @@ function toSafeHttpUrl(value: unknown): string {
   if (typeof value !== "string") return "";
   const trimmed = value.trim().slice(0, 1000);
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (/^\/api\/qr\/[a-zA-Z0-9_-]+\/master-sample(?:\?v=[a-zA-Z0-9_-]+)?$/.test(trimmed)) {
+    return trimmed;
+  }
   return "";
 }
 

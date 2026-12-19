@@ -139,6 +139,7 @@ export interface Database {
           photo_hash: string | null;
           is_duplicate_photo: boolean;
           verified_staff_id: string | null;
+          verified_pin_version: number | null;
           step_results: Json;
           report_no: string | null;
           batch_lot_no: string | null;
@@ -160,6 +161,7 @@ export interface Database {
           photo_hash?: string | null;
           is_duplicate_photo?: boolean;
           verified_staff_id?: string | null;
+          verified_pin_version?: number | null;
           step_results?: Json;
           report_no?: string | null;
           batch_lot_no?: string | null;
@@ -181,6 +183,7 @@ export interface Database {
           photo_hash?: string | null;
           is_duplicate_photo?: boolean;
           verified_staff_id?: string | null;
+          verified_pin_version?: number | null;
           step_results?: Json;
           report_no?: string | null;
           batch_lot_no?: string | null;
@@ -206,18 +209,21 @@ export interface Database {
           owner_id: string;
           require_staff_pin: boolean;
           pin_version: number;
+          deletion_started_at: string | null;
           updated_at: string;
         };
         Insert: {
           owner_id: string;
           require_staff_pin?: boolean;
           pin_version?: number;
+          deletion_started_at?: string | null;
           updated_at?: string;
         };
         Update: {
           owner_id?: string;
           require_staff_pin?: boolean;
           pin_version?: number;
+          deletion_started_at?: string | null;
           updated_at?: string;
         };
         Relationships: [];

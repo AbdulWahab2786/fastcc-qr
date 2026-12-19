@@ -248,7 +248,7 @@ export const MCP_TOOL_DOCS: readonly McpToolDoc[] = [
       "id": "c39b2e11-445f-4c3a-b522-8d9e0f1a2b3c",
       "short_code": "K7mP9xQ2",
       "inspector_name": "Suresh Verma",
-      "photo_hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "photo_hash": null,
       "is_duplicate_photo": true,
       "created_at": "2026-12-06T04:18:00.000Z"
     }
@@ -454,7 +454,7 @@ export const REST_ENDPOINT_DOCS: readonly RestEndpointDoc[] = [
       "inspector_name": "Suresh Verma",
       "status": "pass",
       "equipment_status": "ok",
-      "photo_url": "https://qrfast.cc/storage/v1/object/public/inspection-photos/dup.jpg",
+      "photo_url": null,
       "is_duplicate_photo": true,
       "has_signature": true,
       "created_at": "2026-12-06T04:18:00.000Z"

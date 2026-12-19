@@ -10,7 +10,6 @@ import {
   type FormEvent,
 } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Camera,
@@ -36,7 +35,6 @@ import { trackEvent } from "@/components/AnalyticsProvider";
 import { getScheduleStatus } from "@/lib/inspection-schedule";
 import { isIpqcConfig } from "@/lib/ipqc-schema";
 import { stampInspectionPhoto } from "@/lib/photo-watermark";
-import { createClient } from "@/lib/supabase/client";
 import { buildFaultyWhatsAppAlertUrl } from "@/lib/whatsapp";
 import {
   getWorkerStrings,
@@ -53,7 +51,6 @@ import {
   getQrScanUrl,
   saveLocalInspectionLog,
   saveLocalQrRecord,
-  uploadInspectionPhoto,
 } from "@/lib/qr-utils";
 import type { PaperFormField, VideoSopChecklistItem } from "@/types/ai";
 import type { EquipmentStatus, InspectionStatus, Json } from "@/types/database";
@@ -113,6 +110,7 @@ export interface WorkerPinLockState {
 
 interface WorkerScanClientProps {
   routeId: string;
+  allowPhoto: boolean;
   initialRecord: QrCodeRow | null;
   initialSteps: SopStepRow[];
   supabaseConfigured: boolean;
@@ -135,7 +133,6 @@ interface SubmittedConfirmation {
   submittedAt: string;
   savedLocally: boolean;
   photoName: string | null;
-  photoUrl: string | null;
   isDuplicatePhoto: boolean;
   signatureDataUrl: string | null;
   notes: string;
@@ -345,12 +342,12 @@ function toggleIssueChipInNotes(notes: string, chip: string): string {
 
 export function WorkerScanClient({
   routeId,
+  allowPhoto,
   initialRecord,
   initialSteps,
   supabaseConfigured,
   initialPinLock = { required: false, unlocked: true, staffName: null },
 }: WorkerScanClientProps) {
-  const router = useRouter();
   const localRecord = useSyncExternalStore(
     subscribeNoop,
     () => (initialRecord ? null : getLocalQrRecord(routeId)),
@@ -360,7 +357,7 @@ export function WorkerScanClient({
   const localSteps = useSyncExternalStore(
     subscribeNoop,
     () =>
-      initialSteps.length > 0
+      initialRecord || initialSteps.length > 0
         ? initialSteps
         : getLocalSopSteps(localRecord?.short_code ?? routeId),
     () => initialSteps,
@@ -372,7 +369,7 @@ export function WorkerScanClient({
   const isDemoFallback = !initialRecord && !localRecord;
   const record = initialRecord ?? localRecord ?? demoRecord;
   const steps =
-    initialSteps.length > 0
+    initialRecord || initialSteps.length > 0
       ? initialSteps
       : localSteps.length > 0
         ? localSteps
@@ -428,9 +425,7 @@ export function WorkerScanClient({
   const [isPinUnlocked, setIsPinUnlocked] = useState(
     !initialPinLock.required || initialPinLock.unlocked,
   );
-  const [verifiedStaffName, setVerifiedStaffName] = useState<string | null>(
-    initialPinLock.staffName ?? null,
-  );
+  const verifiedStaffName = initialPinLock.staffName;
   const [pinDigits, setPinDigits] = useState("");
   const [isVerifyingPin, setIsVerifyingPin] = useState(false);
   const [pinError, setPinError] = useState<string | null>(null);
@@ -445,7 +440,6 @@ export function WorkerScanClient({
   );
   const [proofPhotoName, setProofPhotoName] = useState<string | null>(null);
   const [proofPhotoFile, setProofPhotoFile] = useState<File | null>(null);
-  const [rawPhotoHash, setRawPhotoHash] = useState<string | null>(null);
   const [proofPhotoPreview, setProofPhotoPreview] = useState<string | null>(
     null,
   );
@@ -515,36 +509,8 @@ export function WorkerScanClient({
 
     let cancelled = false;
     const controller = new AbortController();
-    const storageKey = `fastcc_tr_${record.id}_${lang}`;
 
     async function loadTranslation() {
-      try {
-        const cachedRaw = window.sessionStorage.getItem(storageKey);
-        if (cachedRaw) {
-          const parsed = JSON.parse(cachedRaw) as unknown;
-          if (
-            isRecord(parsed) &&
-            typeof parsed.title === "string" &&
-            Array.isArray(parsed.items)
-          ) {
-            if (!cancelled) {
-              setTranslatedCache((prev) => ({
-                ...prev,
-                [cacheKey]: {
-                  title: parsed.title as string,
-                  items: (parsed.items as unknown[]).map((entry) =>
-                    typeof entry === "string" ? entry : "",
-                  ),
-                },
-              }));
-            }
-            return;
-          }
-        }
-      } catch {
-        // Ignore sessionStorage read errors.
-      }
-
       if (!cancelled) {
         setTranslatingKey(cacheKey);
       }
@@ -572,11 +538,6 @@ export function WorkerScanClient({
             ),
           };
           setTranslatedCache((prev) => ({ ...prev, [cacheKey]: entry }));
-          try {
-            window.sessionStorage.setItem(storageKey, JSON.stringify(entry));
-          } catch {
-            // Ignore sessionStorage write errors.
-          }
         }
       } catch {
         // Silent fallback to English (including request aborts).
@@ -627,7 +588,7 @@ export function WorkerScanClient({
 
   async function handleVerifyPin(candidatePin?: string) {
     const pinToVerify = candidatePin ?? pinDigits;
-    if (!record.user_id || pinToVerify.length !== 4 || isVerifyingPin) return;
+    if (pinToVerify.length !== 4 || isVerifyingPin) return;
 
     setPinError(null);
     setIsVerifyingPin(true);
@@ -636,7 +597,6 @@ export function WorkerScanClient({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ownerId: record.user_id,
           pin: pinToVerify,
           qrCodeId: record.id,
         }),
@@ -659,13 +619,8 @@ export function WorkerScanClient({
         return;
       }
 
-      const resolvedName = data.staffName?.trim() || "Verified Staff";
-      setVerifiedStaffName(resolvedName);
-      setWorkerName(resolvedName);
-      setIsPinUnlocked(true);
-      setPinDigits("");
-      setPinError(null);
-      router.refresh();
+      // Reload only after the server has set the signed session cookie.
+      window.location.reload();
     } catch {
       setPinDigits("");
       setPinError(t.invalidPinError);
@@ -692,7 +647,7 @@ export function WorkerScanClient({
     setIsStampingPhoto(true);
     setProofPhotoName(file.name);
 
-    const { stampedFile, rawHash } = await stampInspectionPhoto(file, {
+    const { stampedFile } = await stampInspectionPhoto(file, {
       assetTitle: record.title,
       staffName: verifiedStaffName || workerName.trim() || undefined,
     });
@@ -700,7 +655,6 @@ export function WorkerScanClient({
 
     setProofPhotoName(stampedFile.name);
     setProofPhotoFile(stampedFile);
-    setRawPhotoHash(rawHash);
     setIsStampingPhoto(false);
 
     const reader = new FileReader();
@@ -793,37 +747,31 @@ export function WorkerScanClient({
     } as unknown as Json;
 
     setIsSubmitting(true);
-    let savedLocally = isLocalFallback || !supabaseConfigured;
+    const savedLocally = isLocalFallback || !supabaseConfigured;
     let submittedAt = new Date().toISOString();
     const trimmedNotes = notes.trim();
-    let uploadedPhotoUrl: string | null = null;
     let isDuplicatePhoto = false;
     let finalInspectorName = trimmedName;
 
     if (!savedLocally) {
       try {
-        const supabase = createClient();
-        uploadedPhotoUrl = proofPhotoFile
-          ? await uploadInspectionPhoto(
-              supabase,
-              record.short_code,
-              proofPhotoFile,
-            )
-          : null;
-
-        const submitRes = await fetch("/api/worker/submit-inspection", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
+        const form = new FormData();
+        form.set(
+          "inspection",
+          JSON.stringify({
             qrCodeId: record.id,
             inspectorName: trimmedName,
             status,
             equipmentStatus,
             notes: trimmedNotes || null,
-            photoUrl: uploadedPhotoUrl,
-            photoHash: rawPhotoHash,
             stepResults: stepResultsPayload,
           }),
+        );
+        if (allowPhoto && proofPhotoFile) form.set("photo", proofPhotoFile);
+
+        const submitRes = await fetch("/api/worker/submit-inspection", {
+          method: "POST",
+          body: form,
         });
 
         if (submitRes.status === 401) {
@@ -834,20 +782,29 @@ export function WorkerScanClient({
           setIsSubmitting(false);
           if (errBody.pinRequired) {
             setIsPinUnlocked(false);
+            window.location.reload();
           }
-          setSubmitError(
-            errBody.error || t.pinGateTitle,
-          );
+          setSubmitError(errBody.error || t.pinGateTitle);
           return;
         }
 
         if (!submitRes.ok) {
-          if (initialPinLock.required) {
-            setIsSubmitting(false);
-            setSubmitError("Could not submit inspection. Please try again.");
-            return;
-          }
-          savedLocally = true;
+          setIsSubmitting(false);
+          const failure = await submitRes.json().catch(() => null);
+          const reference =
+            typeof failure?.reference === "string"
+              ? " Reference: " + failure.reference
+              : "";
+          const message =
+            submitRes.status === 413
+              ? "Photo too large. Choose a smaller image and retry."
+              : submitRes.status === 422
+                ? "Guest QRs cannot store photos. Submit without a photo or ask for a workspace QR."
+                : submitRes.status === 409
+                  ? "Workspace deletion is in progress. Submissions are disabled."
+                  : "Inspection not confirmed. Check with your supervisor before retrying.";
+          setSubmitError(message + reference);
+          return;
         } else {
           const okBody = (await submitRes.json()) as {
             inspectorName?: string;
@@ -865,12 +822,11 @@ export function WorkerScanClient({
           }
         }
       } catch {
-        if (initialPinLock.required) {
-          setIsSubmitting(false);
-          setSubmitError("Network error while submitting. Please try again.");
-          return;
-        }
-        savedLocally = true;
+        setIsSubmitting(false);
+        setSubmitError(
+          "Network error. Check with your supervisor before retrying.",
+        );
+        return;
       }
     }
 
@@ -903,7 +859,6 @@ export function WorkerScanClient({
       submittedAt,
       savedLocally,
       photoName: proofPhotoName,
-      photoUrl: uploadedPhotoUrl,
       isDuplicatePhoto,
       signatureDataUrl,
       notes: trimmedNotes,
@@ -926,7 +881,6 @@ export function WorkerScanClient({
     setIsNotesOpen(false);
     setProofPhotoName(null);
     setProofPhotoFile(null);
-    setRawPhotoHash(null);
     setProofPhotoPreview(null);
     setSignatureDataUrl(null);
     setSignaturePadKey((prev) => prev + 1);
@@ -1063,6 +1017,7 @@ export function WorkerScanClient({
         {isIpqcMode && isPinUnlocked ? (
           <IpqcScanForm
             record={record}
+            allowPhoto={allowPhoto}
             isLocalFallback={isLocalFallback}
             isDemoFallback={isDemoFallback}
             supabaseConfigured={supabaseConfigured}
@@ -1187,7 +1142,6 @@ export function WorkerScanClient({
                     workerName: confirmation.inspectorName,
                     timestampIso: confirmation.submittedAt,
                     notes: confirmation.notes,
-                    photoUrl: confirmation.photoUrl,
                     viewLogUrl: getQrScanUrl(record.short_code),
                   })}
                   target="_blank"
@@ -1444,7 +1398,11 @@ export function WorkerScanClient({
                         />
                       ) : null}
 
-                      {field.type === "photo" ? (
+                      {field.type === "photo" && !allowPhoto ? (
+                        <p className="mt-2.5 text-xs text-ink-muted">
+                          Photo capture requires a workspace QR. Ask your supervisor for one if this field is required.
+                        </p>
+                      ) : field.type === "photo" ? (
                         <label className="mt-2.5 flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-canvas px-4 text-sm font-semibold text-ink transition-colors hover:bg-canvas-muted">
                           <Camera className="h-5 w-5 text-utility-blue" />
                           <span className="truncate">
@@ -1522,7 +1480,7 @@ export function WorkerScanClient({
               </section>
             ) : null}
 
-            {isSopChecklistMode || effectiveType === "paper_form" || isIpqcMode ? (
+            {!isPinUnlocked || isSopChecklistMode || effectiveType === "paper_form" || isIpqcMode ? (
               !isPinUnlocked ? (
                 <section
                   aria-label={t.pinGateTitle}
@@ -1747,9 +1705,10 @@ export function WorkerScanClient({
                   </div>
 
                   <div className="rounded-lg border border-border bg-canvas px-3 py-2 text-xs leading-relaxed text-ink-muted">
-                    Submitting this inspection records your name, device GPS
-                    coordinates, camera photo proof, and digital signature for
-                    workplace safety &amp; audit logs.{" "}
+                    This inspection records your name, responses and any signature you provide.{" "}
+                    {allowPhoto
+                      ? "Optional photo proof may include your location if you allow GPS."
+                      : "Photo capture is unavailable for guest QRs."}{" "}
                     <Link
                       href="/privacy"
                       className="font-medium text-ink underline hover:text-utility-blue"
@@ -1758,6 +1717,7 @@ export function WorkerScanClient({
                     </Link>
                   </div>
 
+                  {allowPhoto ? (
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
                       <span className="block text-xs font-semibold uppercase tracking-wide text-ink-muted">
@@ -1800,6 +1760,7 @@ export function WorkerScanClient({
                       </div>
                     ) : null}
                   </div>
+                  ) : null}
 
                   <div>
                     <label

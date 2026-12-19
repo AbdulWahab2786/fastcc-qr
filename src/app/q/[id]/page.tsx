@@ -13,9 +13,8 @@ import {
 } from "@/components/WorkerScanClient";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasSupabaseEnv } from "@/lib/supabase/env";
-import { createClient } from "@/lib/supabase/server";
+import { inspectionAccess, workerRecord } from "@/lib/inspection-access";
 import {
-  getVerifiedStaffGrant,
   WORKER_SESSION_COOKIE_NAME,
 } from "@/lib/worker-session";
 import { isUuid, type QrCodeRow, type SopStepRow } from "@/types/qr";
@@ -36,6 +35,7 @@ async function loadWorkerQrData(rawId: string): Promise<{
   record: QrCodeRow | null;
   steps: SopStepRow[];
   pinLock: WorkerPinLockState;
+  allowPhoto?: boolean;
 }> {
   const defaultPinLock: WorkerPinLockState = {
     required: false,
@@ -48,7 +48,8 @@ async function loadWorkerQrData(rawId: string): Promise<{
   }
 
   try {
-    const supabase = await createClient();
+    const supabase = createAdminClient();
+    if (!supabase) throw new Error("Unavailable");
     const query = supabase.from("qr_codes").select("*");
     const { data: qrRow, error: qrError } = isUuid(cleanId)
       ? await query.eq("id", cleanId).maybeSingle()
@@ -58,108 +59,32 @@ async function loadWorkerQrData(rawId: string): Promise<{
       return { record: null, steps: [], pinLock: defaultPinLock };
     }
 
-    try {
-      await supabase.rpc("increment_qr_scan", {
-        p_short_code: qrRow.short_code,
-      });
-    } catch {
-      // Never block frontline worker view if scan tracking RPC fails.
-    }
-
-    let pinLock: WorkerPinLockState = defaultPinLock;
-    if (qrRow.user_id) {
-      let requirePin = false;
-      let pinVersion = 1;
-      const admin = createAdminClient();
-
-      if (admin) {
-        const { data: ws } = await admin
-          .from("workspace_settings")
-          .select("require_staff_pin, pin_version")
-          .eq("owner_id", qrRow.user_id)
-          .maybeSingle();
-        requirePin = ws?.require_staff_pin ?? false;
-        pinVersion = ws?.pin_version ?? 1;
-      } else {
-        const { data: reqRows } = await supabase.rpc("get_qr_pin_requirement", {
-          p_owner_id: qrRow.user_id,
-        });
-        const first = Array.isArray(reqRows) ? reqRows[0] : null;
-        requirePin = first?.require_staff_pin ?? false;
-        pinVersion = first?.pin_version ?? 1;
-      }
-
-      if (requirePin) {
-        const cookieStore = await cookies();
-        const rawCookie = cookieStore.get(WORKER_SESSION_COOKIE_NAME)?.value;
-        const grant = getVerifiedStaffGrant(
-          rawCookie,
-          qrRow.user_id,
-          pinVersion,
-        );
-
-        let verifiedName: string | null = null;
-        if (grant && admin) {
-          const { data: staffRow } = await admin
-            .from("staff_pins")
-            .select("staff_name, is_active")
-            .eq("id", grant.staffId)
-            .eq("owner_id", qrRow.user_id)
-            .maybeSingle();
-          if (staffRow?.is_active) {
-            verifiedName = staffRow.staff_name;
-          }
-        } else if (grant) {
-          verifiedName = grant.staffName;
-        }
-
-        pinLock = {
-          required: true,
-          unlocked: Boolean(verifiedName),
-          staffName: verifiedName,
-        };
-
-        if (verifiedName && admin) {
-          try {
-            await admin
-              .from("qr_codes")
-              .update({ last_scanned_by: verifiedName })
-              .eq("id", qrRow.id);
-          } catch {
-            // Never block worker scan if last_scanned_by column is not yet present.
-          }
-        }
-      }
-    }
-
-    if (pinLock.required && !pinLock.unlocked) {
-      const redactedRecord: QrCodeRow = {
-        ...qrRow,
-        description: null,
-        config_json: {},
-        last_scanned_by: null,
-      };
+    const cookie = (await cookies()).get(WORKER_SESSION_COOKIE_NAME)?.value;
+    const access = await inspectionAccess(supabase, qrRow.user_id, cookie);
+    if (access.status === 503 || access.status === 409) throw new Error("Policy unavailable");
+    if (access.status === 401) {
       return {
-        record: redactedRecord,
-        steps: [],
-        pinLock,
+        record: workerRecord(qrRow, true), steps: [],
+        pinLock: { required: true, unlocked: false, staffName: null },
       };
     }
+    const pinLock = {
+      required: Boolean(access.staff), unlocked: true,
+      staffName: access.staff?.staff_name ?? null,
+    };
+    await supabase.rpc("increment_qr_scan", { p_short_code: qrRow.short_code });
 
-    const stepsClient =
-      pinLock.required && pinLock.unlocked
-        ? (createAdminClient() ?? supabase)
-        : supabase;
-
-    const { data: stepRows, error: stepsError } = await stepsClient
+    const { data: stepRows, error: stepsError } = await supabase
       .from("sop_steps")
       .select("*")
       .eq("qr_code_id", qrRow.id)
       .order("step_order", { ascending: true });
 
+    if (stepsError) throw new Error("Steps unavailable");
     return {
-      record: qrRow,
-      steps: !stepsError && stepRows ? stepRows : [],
+      record: workerRecord(qrRow, false),
+      allowPhoto: Boolean(qrRow.user_id),
+      steps: stepRows ?? [],
       pinLock,
     };
   } catch {
@@ -172,10 +97,16 @@ async function WorkerQrContent({ params }: WorkerQrPageProps) {
   const { id } = await params;
   const cleanId = normalizeRouteId(id);
   const supabaseConfigured = hasSupabaseEnv();
-  const { record, steps, pinLock } = await loadWorkerQrData(cleanId);
+  const { record, steps, pinLock, allowPhoto } = await loadWorkerQrData(cleanId);
+
+  if (supabaseConfigured && !record && cleanId !== "demo") {
+    return <main>Inspection unavailable. Check the QR or retry before starting work.</main>;
+  }
 
   return (
     <WorkerScanClient
+      key={cleanId + String(pinLock.unlocked)}
+      allowPhoto={!record || allowPhoto === true}
       routeId={cleanId}
       initialRecord={record}
       initialSteps={steps}

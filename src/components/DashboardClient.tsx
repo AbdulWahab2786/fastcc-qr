@@ -1,4 +1,6 @@
 "use client";
+import { inspectionLink } from "@/lib/inspection-link";
+
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -98,23 +100,6 @@ const TEMPLATE_ICONS: Record<string, typeof Utensils> = {
   "fire-extinguisher-audit": Flame,
   "warehouse-forklift-check": Truck,
 };
-
-function getSafePhotoUrl(url: string | null | undefined): string | null {
-  if (!url) return null;
-  try {
-    const parsed = new URL(url.trim());
-    if (parsed.protocol === "https:") return parsed.toString();
-    if (
-      parsed.protocol === "http:" &&
-      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
-    ) {
-      return parsed.toString();
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
 
 function formatDate(iso: string): string {
   const date = new Date(iso);
@@ -539,14 +524,17 @@ export function DashboardClient({
     setDeletingId(qr.id);
 
     try {
-      const supabase = createClient();
-      const { error } = await supabase
-        .from("qr_codes")
-        .delete()
-        .eq("id", qr.id);
+      const res = await fetch(`/api/qr/${encodeURIComponent(qr.id)}`, {
+        method: "DELETE",
+      });
 
-      if (error) {
-        setErrorBanner(`Failed to delete "${qr.title}": ${error.message}`);
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        setErrorBanner(
+          `Failed to delete "${qr.title}": ${errBody?.error || "Please try again."}`,
+        );
         return;
       }
 
@@ -733,7 +721,7 @@ export function DashboardClient({
         qr?.short_code ?? "",
         log.status,
         log.notes ?? "",
-        log.photo_url ?? "",
+        inspectionLink(log) ?? "",
         log.is_duplicate_photo ? "Yes" : "No",
         log.created_at,
       ]
@@ -1850,7 +1838,7 @@ export function DashboardClient({
                               </span>
                             )}
                             {(() => {
-                              const safePhotoUrl = getSafePhotoUrl(log.photo_url);
+                              const safePhotoUrl = inspectionLink(log);
                               return safePhotoUrl ? (
                                 <a
                                   href={safePhotoUrl}

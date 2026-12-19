@@ -28,7 +28,6 @@ export interface WhatsAppAlertParams {
   workerName: string;
   timestampIso: string;
   notes?: string | null;
-  photoUrl?: string | null;
   viewLogUrl: string;
 }
 
@@ -56,10 +55,6 @@ export function buildFaultyWhatsAppAlertUrl(
     `Notes: ${notesText}`,
   ];
 
-  if (params.photoUrl?.trim()) {
-    lines.push(`Photo Proof: ${params.photoUrl.trim()}`);
-  }
-
   lines.push(`View Log: ${params.viewLogUrl}`);
 
   const encodedMessage = encodeURIComponent(lines.join("\n"));
@@ -80,7 +75,6 @@ export interface IpqcWhatsAppAlertParams {
   heldQty: number;
   workerName: string;
   timestampIso: string;
-  photoUrl?: string | null;
   viewLogUrl: string;
 }
 
@@ -108,10 +102,6 @@ export function buildIpqcWhatsAppAlertUrl(
     `Inspector: ${params.workerName}`,
     `Time: ${localTimestamp}`,
   ];
-
-  if (params.photoUrl?.trim()) {
-    lines.push(`Photo Proof: ${params.photoUrl.trim()}`);
-  }
 
   lines.push(`View QR: ${params.viewLogUrl}`);
 

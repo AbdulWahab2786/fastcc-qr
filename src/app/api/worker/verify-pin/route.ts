@@ -16,7 +16,6 @@ const LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes
 const PIN_PATTERN = /^\d{4}$/;
 
 interface VerifyPinBody {
-  ownerId?: unknown;
   pin?: unknown;
   qrCodeId?: unknown;
 }
@@ -76,24 +75,27 @@ export async function POST(request: Request) {
     );
   }
 
-  const ownerId =
-    typeof body.ownerId === "string" ? body.ownerId.trim() : "";
   const pin = typeof body.pin === "string" ? body.pin.trim() : "";
   const qrCodeId =
     typeof body.qrCodeId === "string" ? body.qrCodeId.trim() : "";
 
-  if (!ownerId || !PIN_PATTERN.test(pin)) {
+  if (!qrCodeId || !PIN_PATTERN.test(pin)) {
     return NextResponse.json(
       { error: "Please enter a valid 4-digit PIN." },
       { status: 400 },
     );
   }
 
+  const { data: qr, error: qrError } = await admin.from("qr_codes")
+    .select("user_id").eq("id", qrCodeId).maybeSingle();
+  const ownerId = qr?.user_id;
+  if (qrError || !ownerId) return NextResponse.json({ error: "Unavailable" }, { status: 404 });
+
   const hdrs = await headers();
   const attemptKey = buildAttemptKey(ownerId, getClientIp(hdrs));
   const ownerAttemptKey = buildOwnerAttemptKey(ownerId);
 
-  const [{ data: attemptRow }, { data: ownerAttemptRow }] = await Promise.all([
+  const [{ data: attemptRow, error: ipError }, { data: ownerAttemptRow, error: ownerError }] = await Promise.all([
     admin
       .from("pin_verification_attempts")
       .select("failed_count, locked_until")
@@ -106,6 +108,7 @@ export async function POST(request: Request) {
       .maybeSingle(),
   ]);
 
+  if (ipError || ownerError) return NextResponse.json({ error: "Unavailable" }, { status: 503 });
   const nowMs = Date.now();
   for (const row of [attemptRow, ownerAttemptRow]) {
     if (row?.locked_until) {
@@ -127,7 +130,7 @@ export async function POST(request: Request) {
     }
   }
 
-  const [{ data: settingsRow }, { data: staffRows, error: staffError }] =
+  const [{ data: settingsRow, error: policyError }, { data: staffRows, error: staffError }] =
     await Promise.all([
       admin
         .from("workspace_settings")
@@ -141,7 +144,8 @@ export async function POST(request: Request) {
         .eq("is_active", true),
     ]);
 
-  if (staffError) {
+  if (staffError || policyError || settingsRow?.require_staff_pin !== true ||
+      !Number.isSafeInteger(settingsRow.pin_version) || settingsRow.pin_version < 1) {
     return NextResponse.json(
       { error: "Could not verify staff PIN." },
       { status: 500 },
@@ -225,7 +229,7 @@ export async function POST(request: Request) {
     }
   }
 
-  const pinVersion = settingsRow?.pin_version ?? 1;
+  const pinVersion = settingsRow.pin_version;
   const cookieStore = await cookies();
   const existingCookie = cookieStore.get(WORKER_SESSION_COOKIE_NAME)?.value;
   const nextCookieValue = buildUpdatedWorkerSessionCookie(
@@ -240,7 +244,6 @@ export async function POST(request: Request) {
 
   const response = NextResponse.json({
     ok: true,
-    staffId: matchedStaff.id,
     staffName: matchedStaff.staff_name,
   });
 
