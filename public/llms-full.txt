@@ -1,6 +1,11 @@
 # FastCC QR — Developer, REST API v1, MCP & Webhook Documentation
 
-> FastCC QR (`https://qrfast.cc`) is an industrial QR SOP, equipment inspection, and compliance audit platform. Frontline workers scan permanent QR stickers in any mobile browser (zero app install, zero worker login, 5 languages: English, हिन्दी, తెలుగు, मराठी, தமிழ்) and submit live GPS-watermarked photo proof. Managers and AI agents connect via the native Streamable HTTP MCP server, REST API v1, and HMAC-SHA256 signed webhooks.
+> FastCC QR (https://qrfast.cc) helps teams draft and review procedures, print QR labels and collect browser inspections. Open checklists allow guest submissions. Protected workspaces require a staff PIN. Pro and Business are one-time 30-day passes without automatic renewal. Supervisors can review results and matching photo files. Records support human review and do not certify compliance.
+
+- [How it works](https://qrfast.cc/how-it-works)
+- [Synthetic forklift walkthrough](https://qrfast.cc/templates/forklift-pre-shift-safety-mechanical-check)
+- [Compare SOPX](https://qrfast.cc/compare/sopx) — SOPX Standard is US$199/month billed annually.
+- [Compare Clappia](https://qrfast.cc/compare/clappia) — Link Sharing allows guest submissions by browser link or QR code.
 
 ---
 
@@ -13,7 +18,7 @@
 | Developer Docs | `https://qrfast.cc/docs` | Public HTML |
 | OpenAPI 3.1.0 Spec | `https://qrfast.cc/openapi.json` | Public JSON |
 | LLM Index | `https://qrfast.cc/llms.txt` | Public `text/plain` |
-| Worker Scan Page | `https://qrfast.cc/q/{short_code}` | Public mobile web checklist |
+| Worker Scan Page | `https://qrfast.cc/q/{short_code}` | Browser checklist with workspace access rules |
 | Label Studio | `https://qrfast.cc/studio/{short_code}` | Workspace / demo editor |
 
 ---
@@ -47,9 +52,9 @@ Rate limits are enforced per workspace over a 60-second fixed window. Every auth
 
 | Plan | Price | QR Codes | AI SOPs | API & MCP Access | Rate Limit | Max API Keys | Max Webhooks |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Free** | `₹0/mo` | Up to 10 | 1 trial | Not included | `0 req/min` | `0` | `0` |
-| **Pro** | `₹999/mo` | Unlimited | 30 / month | Included | `60 req/min` | `5` | `5` |
-| **Business** | `₹2,999/mo` | Unlimited | Unlimited | Included | `240 req/min` | `20` | `20` |
+| **Free** | `₹0` | Up to 10 | 1 trial | Not included | `0 req/min` | `0` | `0` |
+| **Pro** | `₹999 per 30-day pass` | Unlimited | 30 per pass | Included | `60 req/min` | `5` | `5` |
+| **Business** | `₹2,999 per 30-day pass` | Unlimited | Unlimited | Included | `240 req/min` | `20` | `20` |
 
 ---
 
@@ -165,8 +170,8 @@ Rate limits are enforced per workspace over a 60-second fixed window. Every auth
       "status": "fail",
       "equipment_status": "faulty",
       "notes": "Coolant leak observed below radiator",
-      "photo_url": "https://qrfast.cc/storage/v1/object/public/inspection-photos/sample.jpg",
-      "photo_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "photo_url": null,
+      "photo_hash": null,
       "is_duplicate_photo": false,
       "has_signature": true,
       "step_results": {},
@@ -180,7 +185,7 @@ Rate limits are enforced per workspace over a 60-second fixed window. Every auth
 
 #### 3. `get_duplicate_photo_alerts`
 - **Scope:** `read` (`readOnlyHint: true`, `idempotentHint: true`)
-- **Description:** List inspection submissions flagged for duplicate photo proof (matching a prior SHA-256 photo hash within the workspace).
+- **Description:** List inspection submissions flagged for matching inspection photo files (matching a prior SHA-256 photo hash within the workspace).
 - **Input Schema:**
   - `qr_id` (`string`, optional): QR asset UUID or `short_code`.
   - `since` (`string`, optional): ISO-8601 timestamp lower bound.
@@ -418,8 +423,8 @@ curl -sS "https://qrfast.cc/api/v1/inspections?is_duplicate_photo=true&limit=20"
       "status": "pass",
       "equipment_status": "ok",
       "notes": null,
-      "photo_url": "https://qrfast.cc/storage/v1/object/public/inspection-photos/dup.jpg",
-      "photo_hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "photo_url": null,
+      "photo_hash": null,
       "is_duplicate_photo": true,
       "has_signature": true,
       "step_results": {},
@@ -445,7 +450,7 @@ Webhooks are provisioned in **Dashboard → Agent Ops Console**. Signing secrets
 ### Subscribed Event Types
 1. `inspection.logged` — Every completed frontline worker inspection (`ok`, `maintenance`, or `faulty`).
 2. `inspection.failed` — Triggered when `equipment_status` is `faulty` or `maintenance`, or `status` is `fail` or `issue`.
-3. `duplicate_photo.flagged` — Triggered when a worker submits a photo matching a prior SHA-256 `photo_hash` in the workspace (`is_duplicate_photo: true`).
+3. `duplicate_photo.flagged` — Triggered when a worker submits a photo matching an earlier file in the workspace (`is_duplicate_photo: true`).
 
 ### Outbound HTTP Headers
 - `Content-Type: application/json; charset=utf-8`

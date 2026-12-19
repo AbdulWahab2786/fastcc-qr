@@ -1,3 +1,4 @@
+import { ForkliftWalkthrough } from "@/components/ForkliftWalkthrough";
 import type { Metadata } from "next";
 import Link from "next/link";
 import {
@@ -21,7 +22,7 @@ import {
 export const metadata: Metadata = {
   title: "How It Works — FastCC QR | Manager Setup & Worker Scan Workflow",
   description:
-    "See how operations teams set up AI-powered QR SOPs, print A4 sticker sheets, and collect zero-app, 5-language, GPS-watermarked worker inspections.",
+    "See how operations teams set up AI-powered QR SOPs, print A4 sticker sheets, and collect browser-based worker inspections.",
   alternates: {
     canonical: "https://qrfast.cc/how-it-works",
   },
@@ -50,9 +51,7 @@ export default function HowItWorksPage() {
         </h1>
 
         <p className="mx-auto mt-4 max-w-2xl text-base leading-relaxed text-ink-muted sm:text-lg">
-          One connected loop powered by our AI QR Agent. Describe your facility,
-          clarify details, approve each QR&apos;s SOP, and print A4 stickers in
-          minutes; workers scan with zero app or login for GPS-verified proof.
+          Review each checklist before publishing. Workers scan a printed QR in a browser and submit results for supervisor review.
         </p>
 
         <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
@@ -61,7 +60,7 @@ export default function HowItWorksPage() {
             className="inline-flex items-center gap-2 rounded-md bg-action-green px-4 py-2.5 text-sm font-medium text-white transition-opacity hover:opacity-90"
           >
             <Sparkles className="h-4 w-4" aria-hidden="true" />
-            Launch AI QR Agent
+            Sign in to use the AI QR Agent
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
           <Link
@@ -85,6 +84,8 @@ export default function HowItWorksPage() {
           </Link>
         </div>
       </section>
+
+      <ForkliftWalkthrough />
 
       {/* Part 1: For Managers */}
       <section
@@ -158,7 +159,7 @@ export default function HowItWorksPage() {
                   STUDIO · SOP GENERATOR
                 </span>
                 <span className="rounded bg-action-green/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-action-green">
-                  READY IN 30s
+                  EXAMPLE
                 </span>
               </div>
               <div className="mt-3 grid grid-cols-3 gap-2 text-center">
@@ -252,7 +253,7 @@ export default function HowItWorksPage() {
                     Scan with phone camera · No app required
                   </p>
                   <span className="mt-1.5 inline-block rounded bg-canvas-muted px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
-                    fastcc.in/q/chiller-02
+                    qrfast.cc/q/demo
                   </span>
                 </div>
               </div>
@@ -277,7 +278,7 @@ export default function HowItWorksPage() {
         <ArrowDown className="h-4 w-4 text-ink-muted sm:hidden" aria-hidden="true" />
         <ArrowRight className="hidden h-4 w-4 text-ink-muted sm:block" aria-hidden="true" />
         <span className="font-mono text-xs font-semibold uppercase tracking-wide text-ink">
-          Verified proof syncs to Manager
+          Supervisor reviews the submission
         </span>
       </div>
 
@@ -292,12 +293,11 @@ export default function HowItWorksPage() {
               id="worker-entry-heading"
               className="mt-1 text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
             >
-              Scan with Zero App, Switch Language &amp; Capture Live Proof
+              Scan with Zero App, Switch Language &amp; Record Results
             </h2>
           </div>
           <p className="max-w-sm text-sm text-ink-muted">
-            Built for gloved hands, noisy shop floors, and 1-minute shift
-            checks. No passwords or app store installs.
+            Workers can use a phone browser. Protected workspaces require staff verification.
           </p>
         </div>
 
@@ -328,8 +328,7 @@ export default function HowItWorksPage() {
                 <li className="flex items-start gap-2">
                   <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-utility-blue" aria-hidden="true" />
                   <span>
-                    <strong>Zero App / Zero Login:</strong> Works on any Android
-                    or iPhone browser in seconds.
+                    <strong>Browser access.</strong> Enter a PIN if prompted.
                   </span>
                 </li>
                 <li className="flex items-start gap-2">
@@ -350,7 +349,7 @@ export default function HowItWorksPage() {
                   WORKER VIEW · /q/demo
                 </span>
                 <span className="font-mono text-[11px] text-action-green">
-                  NO LOGIN
+                  DEMO
                 </span>
               </div>
               <div className="mt-3 flex flex-wrap gap-1.5">
@@ -376,12 +375,12 @@ export default function HowItWorksPage() {
             </div>
           </article>
 
-          {/* Step 04: Anti-Fake Live Camera + GPS Photo Proof */}
+          {/* Step 04: Photo capture */}
           <article className="flex flex-col justify-between rounded-xl border border-border bg-surface p-6">
             <div>
               <div className="flex items-center justify-between gap-3">
                 <span className="font-mono text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                  Step 04 · Verified Proof
+                  Step 04 · Photo record
                 </span>
                 <span className="inline-flex items-center gap-1 rounded border border-border bg-canvas-muted px-2 py-0.5 font-mono text-[11px] font-medium text-ink">
                   <Camera className="h-3 w-3 text-alert-red" aria-hidden="true" />
@@ -390,27 +389,23 @@ export default function HowItWorksPage() {
               </div>
 
               <h3 className="mt-3 text-xl font-semibold text-ink">
-                Anti-Fake Live Camera with GPS &amp; Time Watermark
+                Add an inspection photo
               </h3>
               <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-                No old photos from the phone gallery. FastCC QR enforces live
-                camera capture and automatically burns the exact date, time, and
-                GPS location onto every inspection photo before signature.
+                Where a photo is required, use the camera and review the image before submitting. Follow your workplace rules about what can be photographed.
               </p>
 
               <ul className="mt-4 space-y-2 text-sm text-ink">
                 <li className="flex items-start gap-2">
                   <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-action-green" aria-hidden="true" />
                   <span>
-                    <strong>Gallery Upload Blocked:</strong> Prevents fake or
-                    reused photos during shift handovers.
+                    <strong>Photo review.</strong> A photo alone cannot establish when a check took place.
                   </span>
                 </li>
                 <li className="flex items-start gap-2">
                   <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-alert-red" aria-hidden="true" />
                   <span>
-                    <strong>Tamper-Evident Stamp:</strong> Watermarks
-                    coordinates, timestamp, and Pass / Faulty status.
+                    <strong>Location.</strong> Device permissions and signal quality can affect the available coordinates.
                   </span>
                 </li>
               </ul>
@@ -422,7 +417,7 @@ export default function HowItWorksPage() {
                 <div className="flex items-center gap-2">
                   <Camera className="h-4 w-4 text-action-green" aria-hidden="true" />
                   <span className="font-mono text-[11px]">
-                    LIVE PROOF · 19.0760° N, 72.8777° E
+                    EXAMPLE · 19.0760° N, 72.8777° E
                   </span>
                 </div>
                 <span className="font-mono text-[10px] text-slate-300">
@@ -458,25 +453,21 @@ export default function HowItWorksPage() {
               id="audit-loop-heading"
               className="mt-1.5 text-2xl font-semibold tracking-tight text-ink"
             >
-              Instant Faulty Alerts &amp; 1-Click FSSAI / ISO Audit PDFs
+              Review reported faults and export inspection logs
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-              Every worker submission updates your asset dashboard in real time.
-              If a machine is marked <strong>Faulty</strong>, trigger a 1-tap
-              WhatsApp alert to maintenance. When an auditor arrives, export
-              chronological PDF reports with GPS photos and worker signatures in
-              one click.
+              Review saved results in the dashboard. Follow up on Faulty entries and export inspection records for internal review. An export does not establish compliance.
             </p>
           </div>
 
           <div className="flex shrink-0 flex-col gap-2.5 sm:flex-row lg:flex-col">
             <div className="inline-flex items-center gap-2 rounded-lg border border-border bg-canvas px-4 py-2.5 text-sm font-medium text-ink">
               <FileCheck2 className="h-4 w-4 text-action-green" aria-hidden="true" />
-              1-Click Audit PDF &amp; CSV
+              PDF &amp; CSV
             </div>
             <div className="inline-flex items-center gap-2 rounded-lg border border-border bg-canvas px-4 py-2.5 text-sm font-medium text-ink">
               <AlertTriangle className="h-4 w-4 text-alert-red" aria-hidden="true" />
-              WhatsApp Faulty Escalation
+              Share a fault via WhatsApp
             </div>
           </div>
         </div>

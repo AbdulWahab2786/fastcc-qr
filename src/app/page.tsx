@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   title:
     "FastCC QR — AI QR Agent, Industrial SOP & Equipment Inspection Platform",
   description:
-    "AI-agent-powered QR SOPs, per-QR manager approval, live GPS-watermarked photo proof, 5-language worker checklists, WhatsApp faulty alerts, A4 sticker sheets, and 1-click FSSAI/ISO audit PDFs.",
+    "Draft a QR checklist, review each item, print equipment labels and collect browser inspections. Supervisors can review results and export inspection PDFs.",
   alternates: {
     canonical: "https://qrfast.cc/",
   },
@@ -58,11 +58,11 @@ const softwareApplicationJsonLd = {
   logo: "https://qrfast.cc/icon-512.png",
   email: "mawahab2786@gmail.com",
   description:
-    "FastCC QR (qrfast.cc) is an industrial QR SOP, equipment inspection, and compliance audit SaaS platform with GPS-watermarked photo proof, duplicate-photo detection, 5-language worker checklists, native MCP server, real-time webhooks, A4 sticker sheets, and 1-click FSSAI/ISO audit PDFs.",
+    "FastCC QR helps teams review SOP drafts, print labels and collect equipment checks in a browser. A workspace may require a staff PIN.",
   featureList: [
-    "Conversational AI Batch QR Agent (10–200+ QRs with Per-QR Approval)",
+    "Conversational AI Batch QR Agent (Up to 200 QRs by plan, with per-QR review)",
     "AI Video & Paper-to-SOP",
-    "GPS-Stamped & Duplicate-Proof Photos",
+    "Inspection photos and matching-file flags",
     "Zero-App Scan & 4-Digit Staff PIN",
     "Native MCP Server & Scoped API Keys",
     "Real-Time HMAC Webhooks",
@@ -88,7 +88,7 @@ const faqJsonLd = {
       name: "What is FastCC QR?",
       acceptedAnswer: {
         "@type": "Answer",
-        text: "FastCC QR (qrfast.cc) is an industrial QR SOP, equipment inspection, and compliance audit platform built by FastCC Corp. Teams paste permanent QR stickers on machines, kitchens, and warehouse assets so workers can scan with zero app install, follow 5-language checklists, and submit GPS-stamped live photo proof.",
+        text: "FastCC QR helps teams review SOP drafts, print labels and collect equipment checks in a browser. A workspace may require a staff PIN.",
       },
     },
     {

@@ -136,10 +136,10 @@ export const RETAIL_TEMPLATES: SeoTemplate[] = [
     complianceStandards: ["FDA Food Code", "HACCP", "FSSAI", "ISO 22000"],
     frequency: "daily",
     shortDescription:
-      "Multi-zone refrigeration temperature audit for supermarket open-air dairy cases, meat bunkers, and frozen food aisles. Prevents product spoilage and cold-chain violations.",
+      "Multi-zone refrigeration temperature audit for supermarket open-air dairy cases, meat bunkers, and frozen food aisles. Record readings for cold-chain review.",
     seoTitle: "Supermarket Chiller & Open Display Temp Log",
     seoDescription:
-      "Log supermarket open-air dairy chillers, meat cases, and frozen aisles daily. Prevent cold-chain spoilage and stay FDA Food Code & FSSAI compliant.",
+      "Log supermarket open-air dairy chillers, meat cases, and frozen aisles daily. Document temperature readings for review.",
     sopSteps: [
       {
         stepOrder: 1,
@@ -331,7 +331,7 @@ export const RETAIL_TEMPLATES: SeoTemplate[] = [
       "Weekly store presentation and compliance audit for promotional endcaps, mannequin zones, and pricing signage. Ensures accurate promos, clean fixtures, and ADA aisle width.",
     seoTitle: "Visual Merchandising & Endcap Display Audit SOP",
     seoDescription:
-      "Keep promotional endcaps sharp, accurately priced, and ADA-compliant with this weekly visual merchandising audit checklist for retail stores.",
+      "Check promotional endcap displays, prices and accessibility each week.",
     sopSteps: [
       {
         stepOrder: 1,
@@ -395,7 +395,7 @@ export const RETAIL_TEMPLATES: SeoTemplate[] = [
       "Daily life-safety walkthrough verifying all retail emergency exits, panic hardware, fire extinguishers, and egress corridors remain unlocked and 100% unobstructed.",
     seoTitle: "Retail Fire Exit & Emergency Aisle Check SOP",
     seoDescription:
-      "Stay OSHA and NFPA 101 compliant with this daily retail fire exit and emergency aisle checklist. Verify unlocked panic bars, lit exit signs, and clear paths.",
+      "Record daily retail fire exit and emergency aisle checks. Verify unlocked panic bars, lit exit signs, and clear paths.",
     sopSteps: [
       {
         stepOrder: 1,

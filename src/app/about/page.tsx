@@ -80,14 +80,14 @@ export default function AboutPage() {
                 <strong className="font-medium text-ink">
                   GPS-Stamped Photo Audits:
                 </strong>{" "}
-                Capture verifiable proof-of-work with watermarked inspection
+                Record work with inspection
                 photos, timestamps, and location coordinates.
               </li>
               <li>
                 <strong className="font-medium text-ink">
                   1-Click Audit PDFs:
                 </strong>{" "}
-                Export clean, inspection-ready compliance reports for internal
+                Export inspection summaries for internal
                 reviews, ISO, or safety audits in a single click.
               </li>
             </ul>

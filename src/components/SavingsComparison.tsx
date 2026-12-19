@@ -2,35 +2,35 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Check, Minus } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 
-type CompetitorKey = "safetyculture" | "uniqode" | "clappia";
+type CompetitorKey = "sopx" | "uniqode" | "clappia";
 
 interface SavingsStat {
   id: CompetitorKey;
-  percent: string;
+  focus: string;
   competitor: string;
   sublabel: string;
 }
 
 const SAVINGS_STATS: SavingsStat[] = [
   {
-    id: "safetyculture",
-    percent: "85% Cheaper",
-    competitor: "SafetyCulture / iAuditor",
-    sublabel: "Flat ₹999/mo vs. $24/seat/mo",
+    id: "sopx",
+    focus: "SOP pricing",
+    competitor: "SOPX",
+    sublabel: "Standard US$199/month billed annually",
   },
   {
     id: "uniqode",
-    percent: "80% Cheaper",
+    focus: "QR labels",
     competitor: "Uniqode",
-    sublabel: "Full SOPs & audits vs. $15–$49/mo",
+    sublabel: "Compare QR uses",
   },
   {
     id: "clappia",
-    percent: "75% Cheaper",
+    focus: "Guest access",
     competitor: "Clappia",
-    sublabel: "Zero per-user fees vs. $6–$10/user/mo",
+    sublabel: "Guest browser or QR submission with Link Sharing",
   },
 ];
 
@@ -38,56 +38,32 @@ interface ComparisonRow {
   feature: string;
   fastcc: string;
   clappia: string;
-  safetyculture: string;
+  sopx: string;
   uniqode: string;
   fastccIncluded?: boolean;
 }
 
 const COMPARISON_ROWS: ComparisonRow[] = [
   {
-    feature: "Starting Monthly Price",
-    fastcc: "₹999/mo",
-    clappia: "$6–$10/user/mo",
-    safetyculture: "$24/seat/mo",
-    uniqode: "$15–$49/mo",
+    feature: "Pricing",
+    fastcc: "Free or one-time 30-day passes",
+    clappia: "Guest submissions do not require a paid seat per guest",
+    sopx: "Standard US$199/month billed annually",
+    uniqode: "Plans vary by QR product",
   },
   {
-    feature: "Worker App / Login Required",
-    fastcc: "Zero Login",
-    clappia: "App / Login required",
-    safetyculture: "App + Seat required",
-    uniqode: "No SOP workflows",
+    feature: "Worker access",
+    fastcc: "Browser, optional staff PIN",
+    clappia: "Guest browser submissions via link or QR with Link Sharing enabled",
+    sopx: "Browser access and public SOP links",
+    uniqode: "QR links to online destinations",
   },
   {
-    feature: "Live GPS Photo Watermark",
-    fastcc: "Included",
-    clappia: "Basic photo only",
-    safetyculture: "Paid tier",
-    uniqode: "Not included",
-    fastccIncluded: true,
-  },
-  {
-    feature: "5 Indian Languages",
-    fastcc: "Included",
-    clappia: "Manual setup",
-    safetyculture: "English-first",
-    uniqode: "English-first",
-    fastccIncluded: true,
-  },
-  {
-    feature: "A4 Bulk Sticker PDF",
-    fastcc: "Included",
-    clappia: "Not built-in",
-    safetyculture: "Not built-in",
-    uniqode: "Manual export",
-    fastccIncluded: true,
-  },
-  {
-    feature: "FSSAI / ISO Audit PDF",
-    fastcc: "Included",
-    clappia: "Custom setup",
-    safetyculture: "Paid tier",
-    uniqode: "Not included",
+    feature: "Typical use",
+    fastcc: "Equipment inspections and supervisor review",
+    clappia: "Public forms and app workflows",
+    sopx: "Procedure creation and training",
+    uniqode: "Campaign tracking and forms",
     fastccIncluded: true,
   },
 ];
@@ -115,17 +91,16 @@ export function SavingsComparison() {
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div className="max-w-2xl">
           <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-action-green">
-            Compare &amp; Save
+            Compare features
           </span>
           <h2
             id="compare-heading"
             className="mt-1.5 text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
           >
-            Enterprise QR Audits Without Per-Seat Pricing
+            Compare QR inspection workflows
           </h2>
           <p className="mt-2 text-sm text-ink-muted sm:text-base">
-            Built for Indian factories, kitchens, and warehouses—flat ₹999/mo
-            team pricing with zero worker logins.
+            FastCC QR offers a free plan and one-time 30-day passes. Compare access settings and limits before choosing a plan.
           </p>
         </div>
 
@@ -138,7 +113,7 @@ export function SavingsComparison() {
         </Link>
       </div>
 
-      {/* Animated / Highlighted Savings Strip */}
+      {/* Highlighted comparisons */}
       <div
         className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3"
         onMouseEnter={() => setIsPaused(true)}
@@ -159,7 +134,7 @@ export function SavingsComparison() {
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-2xl font-bold tracking-tight text-action-green sm:text-3xl">
-                  {stat.percent}
+                  {stat.focus}
                 </span>
                 <span
                   className={`h-2 w-2 rounded-full transition-colors duration-300 ${
@@ -168,7 +143,7 @@ export function SavingsComparison() {
                 />
               </div>
               <p className="mt-2 text-sm font-semibold text-ink">
-                than {stat.competitor}
+                {stat.competitor}
               </p>
               <p className="mt-0.5 font-mono text-xs text-ink-muted">
                 {stat.sublabel}
@@ -199,7 +174,7 @@ export function SavingsComparison() {
                       FastCC QR
                     </span>
                     <span className="rounded bg-action-green px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-white">
-                      Best Value
+                      Free plan
                     </span>
                   </div>
                 </th>
@@ -211,17 +186,17 @@ export function SavingsComparison() {
                       : "text-ink-muted"
                   }`}
                 >
-                  Clappia
+                  <Link className="underline" href="/compare/clappia">Clappia</Link>
                 </th>
                 <th
                   scope="col"
                   className={`w-[18%] px-5 py-4 text-sm font-semibold transition-colors duration-300 ${
-                    activeCompetitor === "safetyculture"
+                    activeCompetitor === "sopx"
                       ? "bg-canvas text-ink"
                       : "text-ink-muted"
                   }`}
                 >
-                  SafetyCulture
+                  <Link className="underline" href="/compare/sopx">SOPX</Link>
                 </th>
                 <th
                   scope="col"
@@ -231,7 +206,7 @@ export function SavingsComparison() {
                       : "text-ink-muted"
                   }`}
                 >
-                  Uniqode
+                  <Link className="underline" href="/compare/uniqode">Uniqode</Link>
                 </th>
               </tr>
             </thead>
@@ -260,20 +235,18 @@ export function SavingsComparison() {
                     }`}
                   >
                     <span className="inline-flex items-center gap-1.5">
-                      <Minus className="h-3.5 w-3.5 shrink-0 text-border" />
                       {row.clappia}
                     </span>
                   </td>
                   <td
                     className={`px-5 py-4 text-xs transition-colors duration-300 sm:text-sm ${
-                      activeCompetitor === "safetyculture"
+                      activeCompetitor === "sopx"
                         ? "bg-canvas/70 text-ink"
                         : "text-ink-muted"
                     }`}
                   >
                     <span className="inline-flex items-center gap-1.5">
-                      <Minus className="h-3.5 w-3.5 shrink-0 text-border" />
-                      {row.safetyculture}
+                      {row.sopx}
                     </span>
                   </td>
                   <td
@@ -284,7 +257,6 @@ export function SavingsComparison() {
                     }`}
                   >
                     <span className="inline-flex items-center gap-1.5">
-                      <Minus className="h-3.5 w-3.5 shrink-0 text-border" />
                       {row.uniqode}
                     </span>
                   </td>

@@ -35,7 +35,7 @@ const AI_AND_SEARCH_CRAWLERS = [
   "Timpibot",
 ];
 
-const PRIVATE_PATHS = ["/api/", "/dashboard", "/studio/"];
+const PRIVATE_PATHS = ["/api/", "/dashboard", "/studio/", "/agent", "/q/"];
 
 export default function robots(): MetadataRoute.Robots {
   return {

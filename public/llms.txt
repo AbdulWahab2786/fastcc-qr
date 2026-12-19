@@ -1,12 +1,17 @@
 # FastCC QR (qrfast.cc)
 
-> FastCC QR is an industrial QR SOP, equipment inspection, and compliance audit web platform built by FastCC Corp. (founded by Abdul Wahab). It provides permanent equipment QR codes, zero-app frontline worker checklists in 5 languages, live GPS-stamped photo proof with duplicate-photo detection, a Streamable HTTP MCP server, a scoped REST API v1, and HMAC-SHA256 signed webhooks.
+> FastCC QR (https://qrfast.cc) helps teams draft and review procedures, print QR labels and collect browser inspections. Open checklists allow guest submissions. Protected workspaces require a staff PIN. Pro and Business are one-time 30-day passes without automatic renewal. Supervisors can review results and matching photo files. Records support human review and do not certify compliance.
+
+- [How it works](https://qrfast.cc/how-it-works)
+- [Synthetic forklift walkthrough](https://qrfast.cc/templates/forklift-pre-shift-safety-mechanical-check)
+- [Compare SOPX](https://qrfast.cc/compare/sopx) — SOPX Standard is US$199/month billed annually.
+- [Compare Clappia](https://qrfast.cc/compare/clappia) — Link Sharing allows guest submissions by browser link or QR code.
 
 ## Base URLs & Auth
 - Web App & Worker Scan URL: https://qrfast.cc/q/{short_code}
 - REST API v1 Base URL: https://qrfast.cc/api/v1
 - Streamable HTTP MCP Server: https://qrfast.cc/api/mcp
-- Authentication: `Authorization: Bearer qrfast_live_<token>` (Pro ₹999/mo or Business ₹2,999/mo)
+- Authentication: `Authorization: Bearer qrfast_live_<token>` (Pro ₹999 per 30-day pass or Business ₹2,999 per 30-day pass)
 - Key Scopes: `read`, `write`
 
 ## Machine-Readable Documentation
@@ -27,7 +32,7 @@
 - `GET /api/v1/health` (`read`) — Workspace compliance summary & open fault counts
 - `GET /api/v1/assets` (`read`) — List and filter QR assets with pagination
 - `POST /api/v1/assets` (`write`) — Create 1 to 50 QR assets with SOP steps and checklists
-- `GET /api/v1/inspections` (`read`) — Query worker inspection logs, duplicate-photo flags, and GPS photo URLs
+- `GET /api/v1/inspections` (`read`) — Query worker inspection logs and duplicate-photo flags. Photo links and file fingerprints are withheld
 
 ## Signed Webhooks
 - Events: `inspection.logged`, `inspection.failed`, `duplicate_photo.flagged`
@@ -35,10 +40,9 @@
 - Signature Header: `X-FastCC-Signature: t=<unix_seconds>,v1=<hex_digest>` over `${timestamp}.${rawBody}` (300s replay window)
 - Retry Schedule: `10s -> 60s -> 5m -> 30m -> 2h -> dead_letter` (5 consecutive failures open circuit breaker for 15m)
 
-## In-App AI QR Batch Agent (`/agent`)
-- Conversational requirement gathering + SOP archetype expansion for 10–200 QRs per batch (`POST /api/ai/qr-agent`)
-- Per-QR SOP review & approval workflow (`QR 1, QR 2...`) before chunked commit (`POST /api/ai/qr-agent/commit`)
-- Batch limits: Free `10` QRs/batch (1 trial), Pro `50` QRs/batch (30 runs/mo), Business `200` QRs/batch (unlimited)
+## QR creation workflow
+- Draft procedures, review each QR, publish and print, then scan and review submitted results.
+- Batch limits by plan are 10 QR codes on Free, 50 on Pro and 200 on Business.
 
 ## Key Product URLs
 - Home & Workbench: https://qrfast.cc/

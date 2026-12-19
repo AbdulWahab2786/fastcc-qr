@@ -211,7 +211,7 @@ export const AUTOMOTIVE_TEMPLATES: SeoTemplate[] = [
       "Daily pre-spray inspection of downdraft/crossdraft automotive paint booths covering manometer pressure, exhaust filters, interlocks, and fire suppression.",
     seoTitle: "Automotive Paint Booth Ventilation & Fire Check",
     seoDescription:
-      "Stay NFPA 33 and EPA 6H compliant with this daily automotive spray booth checklist. Monitor manometer pressure, filters, and fire suppression.",
+      "Record daily automotive spray booth checks. Monitor manometer pressure, filters, and fire suppression.",
     sopSteps: [
       {
         stepOrder: 1,
@@ -256,7 +256,7 @@ export const AUTOMOTIVE_TEMPLATES: SeoTemplate[] = [
       {
         question: "Why does NFPA 33 require an interlock between exhaust fans and spray guns?",
         answer:
-          "Without active airflow, flammable paint vapors rapidly reach explosive LEL concentrations; the interlock guarantees spraying cannot occur without ventilation.",
+          "Without active airflow, flammable paint vapors rapidly reach explosive LEL concentrations; the interlock is designed to prevent spraying without ventilation.",
       },
       {
         question: "How often should paint booth exhaust filters be changed?",
@@ -468,7 +468,7 @@ export const AUTOMOTIVE_TEMPLATES: SeoTemplate[] = [
       "Monthly verification and calibration-status log for click-type, digital, and hydraulic torque wrenches, multimeters, and brake-fluid testers.",
     seoTitle: "Workshop Torque Wrench & Tool Calibration Log",
     seoDescription:
-      "Maintain ISO 6789 and IATF 16949 compliance with this workshop torque wrench, multimeter, and diagnostic tool calibration verification log.",
+      "Record calibration checks for workshop torque wrenches, multimeters and diagnostic tools.",
     sopSteps: [
       {
         stepOrder: 1,

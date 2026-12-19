@@ -22,7 +22,7 @@ interface FeatureItem {
 const KILLER_FEATURES: FeatureItem[] = [
   {
     title: "Conversational AI Batch QR Agent",
-    badge: "AI AGENT · 10–200 QRs",
+    badge: "AI AGENT · up to 200 QRs by plan",
     description:
       "Describe your fleet or facility in plain language. The agent clarifies missing details, drafts SOPs, and lets you approve QR 1, QR 2… before publishing.",
     icon: Bot,
@@ -35,17 +35,17 @@ const KILLER_FEATURES: FeatureItem[] = [
     icon: Sparkles,
   },
   {
-    title: "GPS-Stamped & Duplicate-Proof Photos",
-    badge: "ANTI-FAKE PROOF",
+    title: "Inspection photos and duplicate flags",
+    badge: "PHOTO REVIEW",
     description:
-      "Live geotagged camera capture with automatic duplicate-photo flagging.",
+      "Photos can include location with permission. Matching files can be flagged for review. A different timestamp or edit can change the file.",
     icon: Camera,
   },
   {
     title: "Zero-App Scan & 4-Digit Staff PIN",
-    badge: "NO WORKER LOGIN",
+    badge: "BROWSER SCAN",
     description:
-      "Operators scan on any phone with zero app install or login.",
+      "Open a checklist in the browser. Protected workspaces require a staff PIN.",
     icon: KeyRound,
   },
   {
@@ -59,7 +59,7 @@ const KILLER_FEATURES: FeatureItem[] = [
     title: "1-Click Audit PDF & A4 Bulk Print",
     badge: "AUDIT & STICKERS",
     description:
-      "Export compliance-ready reports and print cut-ready A4 sticker sheets in seconds.",
+      "Export inspection reports. Paid plans also include A4 sticker sheets.",
     icon: FileCheck2,
   },
 ];
@@ -87,7 +87,7 @@ const HOW_IT_WORKS_STEPS = [
     step: "01",
     title: "Chat with AI QR Agent",
     description:
-      "Tell the agent your asset count, sites, and languages. It clarifies missing details and drafts 10–200+ QRs.",
+      "Tell the agent your asset count, sites, and languages. It clarifies missing details and drafts up to 200 QRs by plan.",
   },
   {
     step: "02",
@@ -99,7 +99,7 @@ const HOW_IT_WORKS_STEPS = [
     step: "03",
     title: "Scan (No App) & Export PDFs",
     description:
-      "Workers scan, switch language, and snap GPS photo proof; managers export audit PDFs.",
+      "Workers scan and submit checks. Supervisors review results and export PDFs.",
   },
 ] as const;
 
@@ -127,7 +127,7 @@ export function LandingShowcase() {
             </h2>
           </div>
           <p className="max-w-sm text-sm text-ink-muted">
-            Zero app installs for workers. Audit-grade records for managers.
+            Workers scan in a browser. Supervisors review inspection records.
           </p>
         </div>
 
@@ -274,7 +274,7 @@ export function LandingShowcase() {
         <div className="max-w-2xl">
           <div className="inline-flex items-center gap-1.5 rounded border border-action-green/30 bg-action-green/10 px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase text-action-green">
             <ShieldCheck className="h-3.5 w-3.5" />
-            Ready for FSSAI, ISO &amp; Internal QA
+            Records for internal quality reviews
           </div>
           <h2
             id="bottom-cta-heading"
@@ -283,8 +283,7 @@ export function LandingShowcase() {
             Put Every Machine, Kitchen &amp; Warehouse Under Live QR Control
           </h2>
           <p className="mt-2 text-sm text-ink-muted">
-            Start free with up to {FREE_QR_LIMIT} permanent QR codes, GPS photo
-            proof, digital signatures, and 5-language shop-floor views.
+            Start free with up to {FREE_QR_LIMIT} permanent QR codes, inspection photos, signatures, and 5-language shop-floor views.
           </p>
         </div>
 

@@ -1,3 +1,4 @@
+import { ForkliftWalkthrough, forkliftSlug } from "@/components/ForkliftWalkthrough";
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -194,6 +195,11 @@ async function TemplateDetailContent({
               {template.shortDescription}
             </p>
           </section>
+
+          <p className="text-sm text-ink-muted">
+            Standards are listed for reference. Have a qualified reviewer adapt each step to your equipment, site rules and applicable requirements before use.
+          </p>
+          {template.slug === forkliftSlug && <ForkliftWalkthrough onTemplate />}
 
           {/* SOP Steps */}
           <section className="rounded-xl border border-border bg-surface p-6">

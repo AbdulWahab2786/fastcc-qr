@@ -139,7 +139,7 @@ export const ENERGY_TEMPLATES: SeoTemplate[] = [
       "Daily perimeter, switchyard, and control-room safety walkthrough for industrial and utility electrical substations.",
     seoTitle: "Electrical Substation Daily Safety Walkthrough SOP",
     seoDescription:
-      "Maintain NESC and OSHA 1910.269 compliance with a daily substation walkthrough covering perimeter fencing, SF6 pressures, DC batteries, and relays.",
+      "Record a daily substation walkthrough covering perimeter fencing, SF6 pressures, DC batteries, and relays.",
     sopSteps: [
       {
         stepOrder: 1,

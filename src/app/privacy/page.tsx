@@ -4,7 +4,7 @@ import Link from "next/link";
 export const metadata: Metadata = {
   title: "Privacy Policy — FastCC QR",
   description:
-    "DPDP Act 2023 and IT Act compliant Privacy Policy for FastCC QR by FastCC Corp. Details data fiduciary roles, inspection logs, AI sub-processors, cookies, and self-serve data rights.",
+    "Privacy Policy for FastCC QR by FastCC Corp. Details data fiduciary roles, inspection logs, AI sub-processors, cookies, and self-serve data rights.",
   alternates: {
     canonical: "https://qrfast.cc/privacy",
   },
@@ -29,7 +29,7 @@ const PERSONAL_DATA_ITEMS = [
   {
     category: "Worker Inspection Logs",
     data: "Worker name/identifier, 4-digit scrypt-hashed Staff PIN, handwritten digital signature, live GPS coordinates + reverse-geocoded area, live camera photo + SHA-256 photo hash, and timestamps.",
-    purpose: "Tamper-evident operational audit trails, duplicate-photo detection, and FSSAI/ISO compliance.",
+    purpose: "Inspection history, flags for identical photo files and supervisor review.",
   },
   {
     category: "AI Processing Inputs",
@@ -43,7 +43,7 @@ const PERSONAL_DATA_ITEMS = [
   },
   {
     category: "Analytics & Session Telemetry (Consent-Gated)",
-    data: "Page views, feature usage events, and anonymized session interaction insights (PostHog and Microsoft Clarity).",
+    data: "Page views, feature usage events, and session interaction insights (PostHog and Microsoft Clarity).",
     purpose: "Product reliability and UX improvement—activated only when you click 'Accept All'.",
   },
 ] as const;
@@ -51,7 +51,7 @@ const PERSONAL_DATA_ITEMS = [
 const SUBPROCESSORS = [
   {
     name: "Supabase",
-    role: "Database, Authentication & Object Storage (inspection-photos bucket)",
+    role: "Database, authentication and storage for inspection photos, including legacy files",
     location: "Cloud infrastructure (AWS regions)",
   },
   {
@@ -107,7 +107,7 @@ const COOKIES_AND_STORAGE = [
     name: "fastcc_worker_session",
     type: "Essential Cookie (HMAC-SHA256)",
     duration: "30 days",
-    purpose: "Remembers verified 4-digit Staff PIN unlock state for a scanned QR.",
+    purpose: "Remembers verified staff access for the workspace on this device.",
   },
   {
     name: "fastcc_guest_qr_count",
@@ -149,7 +149,7 @@ export default function PrivacyPage() {
 
         <header className="border-b border-border pb-8">
           <p className="font-mono text-xs font-semibold uppercase tracking-wider text-ink-muted">
-            Legal &amp; DPDP Act 2023 Compliance
+            Data use and privacy
           </p>
           <h1 className="mt-2 text-3xl font-bold tracking-tight text-ink sm:text-4xl">
             Privacy Policy
@@ -172,16 +172,7 @@ export default function PrivacyPage() {
               (founded by Abdul Wahab, operating from Hyderabad, Telangana, India)
               collects, processes, and safeguards personal data on{" "}
               <strong className="font-medium text-ink">FastCC QR</strong>{" "}
-              (<span className="font-mono text-xs">https://qrfast.cc</span>) in
-              accordance with India&apos;s{" "}
-              <strong className="font-medium text-ink">
-                Digital Personal Data Protection Act, 2023 (DPDP Act)
-              </strong>{" "}
-              and the{" "}
-              <strong className="font-medium text-ink">
-                Information Technology Act, 2000
-              </strong>{" "}
-              (including the SPDI Rules, 2011).
+              (<span className="font-mono text-xs">https://qrfast.cc</span>).
             </p>
             <div className="rounded-lg border border-border bg-canvas p-4 text-xs sm:text-sm">
               <p className="font-semibold text-ink">
@@ -249,24 +240,19 @@ export default function PrivacyPage() {
 
           <section className="space-y-3">
             <h2 className="text-lg font-semibold text-ink">
-              3. Lawful Basis, Consent &amp; Withdrawal
+              3. Device permissions and analytics choices
             </h2>
             <p>
-              We process personal data based on (a) your explicit consent when
-              creating an account, enabling optional analytics cookies, or
-              granting browser camera/GPS permissions during an inspection, and
-              (b) legitimate operational uses permitted under the DPDP Act 2023,
-              such as fulfilling requested QR/SOP services, preventing fraud,
-              and complying with Indian tax and legal obligations.
+              Camera and location permissions control access on your device. Ask your site contact why a check requires personal data and what alternatives are available. Optional analytics are a separate choice.
             </p>
             <p>
-              You may withdraw consent at any time: use the{" "}
+              Use the{" "}
               <strong className="font-medium text-ink">
                 Cookie Preferences
               </strong>{" "}
               control in the website footer to opt out of PostHog and Microsoft
               Clarity, revoke camera/location permissions in your mobile browser,
-              or permanently delete your account from{" "}
+              or request account deletion from{" "}
               <Link
                 href="/dashboard"
                 className="font-medium text-utility-blue hover:underline"
@@ -282,11 +268,7 @@ export default function PrivacyPage() {
               4. Sub-Processors &amp; Cross-Border Data Transfers
             </h2>
             <p>
-              We do not sell your personal data. To operate FastCC QR, we engage
-              vetted sub-processors. Under Section 16 of the DPDP Act 2023,
-              certain cloud and AI sub-processors may process data on servers
-              located outside India (excluding any jurisdictions restricted by
-              the Central Government of India):
+              We do not sell your personal data. Depending on the features you use, providers and integrations may process data outside India.
             </p>
             <div className="overflow-x-auto rounded-xl border border-border">
               <table className="w-full min-w-[600px] border-collapse text-left text-xs sm:text-sm">
@@ -370,7 +352,9 @@ export default function PrivacyPage() {
                   /dashboard
                 </Link>
                 , your account, QR records, SOPs, Staff PINs, inspection logs,
-                and stored inspection photos are permanently purged.
+                and stored inspection photos are submitted for deletion. Check the
+                result before assuming deletion is complete. This cannot recall
+                downloaded copies.
               </li>
               <li>
                 <strong className="font-medium text-ink">
@@ -439,7 +423,7 @@ export default function PrivacyPage() {
                 <strong className="font-medium text-ink">
                   Right to Erasure:
                 </strong>{" "}
-                Permanently delete your account and all associated inspection
+                Request deletion of your account and associated inspection
                 data and photos via the self-serve{" "}
                 <strong className="font-medium text-ink">
                   Delete Account &amp; All Data
@@ -489,7 +473,7 @@ export default function PrivacyPage() {
               <strong className="font-medium text-ink">18 years and older</strong>.
               We do not knowingly collect or process personal data of children
               under 18. If you believe a minor&apos;s data has been submitted,
-              contact our Grievance Officer for immediate removal.
+              contact our Grievance Officer to request removal.
             </p>
           </section>
 
@@ -498,11 +482,10 @@ export default function PrivacyPage() {
               9. Technical &amp; Organizational Security Safeguards
             </h2>
             <p>
-              We implement reasonable security practices under the IT Act 2000
-              and DPDP Act 2023, including:
+              FastCC QR uses the following technical controls.
             </p>
             <ul className="list-disc space-y-1.5 pl-5">
-              <li>TLS encryption for all data in transit.</li>
+              <li>Use HTTPS when connecting to FastCC QR.</li>
               <li>
                 Cryptographic <span className="font-mono text-xs">scrypt</span>{" "}
                 hashing for 4-digit Staff PINs.
@@ -512,8 +495,7 @@ export default function PrivacyPage() {
                 quotas.
               </li>
               <li>
-                Supabase Row Level Security (RLS) isolating workspace data per
-                account.
+                Supabase row-level policies for workspace records.
               </li>
               <li>
                 Server-Side Request Forgery (SSRF) guards on customer-configured
@@ -528,8 +510,7 @@ export default function PrivacyPage() {
               10. Grievance Officer &amp; Statutory Escalation
             </h2>
             <p>
-              In accordance with the DPDP Act 2023 and IT (SPDI) Rules 2011,
-              questions, data requests, or grievances may be directed to our
+              Questions, data requests, or grievances may be directed to our
               designated Grievance Officer:
             </p>
             <ul className="space-y-1 text-sm">

@@ -26,7 +26,7 @@ export const metadata: Metadata = {
   applicationName: "FastCC QR",
   title: "FastCC QR — AI QR Agent & Industrial SOP Inspection Platform",
   description:
-    "AI-agent-powered QR SOP & frontline inspection platform: describe your fleet or facility, clarify requirements, approve every SOP, and print 10–200+ QRs in minutes.",
+    "Draft a QR checklist, review each item, print equipment labels and collect browser inspections. Supervisors can review results and export inspection PDFs.",
   authors: [{ name: "Abdul Wahab", url: "https://qrfast.cc/about" }],
   publisher: "FastCC Corp.",
   openGraph: {
@@ -35,7 +35,7 @@ export const metadata: Metadata = {
     siteName: "FastCC QR",
     title: "FastCC QR — Industrial QR SOP, Audit & Equipment Inspection Platform",
     description:
-      "Create permanent machine QR codes in seconds. Workers scan with zero app or login, capture GPS-stamped photos, and managers export 1-click audit PDFs.",
+      "Draft a QR checklist, review each item, print equipment labels and collect browser inspections. Supervisors can review results and export inspection PDFs.",
     images: [
       {
         url: "https://qrfast.cc/icon-512.png",
@@ -49,7 +49,7 @@ export const metadata: Metadata = {
     card: "summary",
     title: "FastCC QR — Industrial QR SOP & Equipment Inspection Platform",
     description:
-      "Permanent machine QR codes, GPS-stamped photo proof, 5-language worker checklists, MCP server & 1-click audit PDFs.",
+      "Draft a QR checklist, review each item, print equipment labels and collect browser inspections. Supervisors can review results and export inspection PDFs.",
     images: ["https://qrfast.cc/icon-512.png"],
   },
   icons: {

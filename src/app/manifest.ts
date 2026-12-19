@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "FastCC QR — Industrial SOP & Inspection QR Codes",
     short_name: "FastCC QR",
     description:
-      "Industrial QR SOP, audit & equipment inspection platform with GPS-watermarked photo proof, 5-language worker checklists, A4 sticker sheets, and 1-click FSSAI/ISO audit PDFs.",
+      "Draft a QR checklist, review each item, print equipment labels and collect browser inspections. Supervisors can review results and export inspection PDFs.",
     start_url: "/",
     display: "standalone",
     background_color: "#ffffff",

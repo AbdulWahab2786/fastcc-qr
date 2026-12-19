@@ -74,19 +74,11 @@ export function FounderStorySection() {
           </p>
 
           <p>
-            Outside of tech giants, most teams are stuck between two bad
-            options: paper registers (where staff fake entries in 5 seconds) or
-            enterprise apps like SafetyCulture that charge $24+ per user, every
-            month—and still force shop-floor workers to download an app and
-            remember passwords.
+            Paper registers can make it hard to find the last check on a machine or follow up on a reported fault.
           </p>
 
           <p>
-            So I built my own. It{" "}
-            <span className="font-medium text-slate-900 underline decoration-action-green/60 decoration-2 underline-offset-4">
-              costs 90% less
-            </span>
-            , with zero per-seat tax.
+            I built FastCC QR so teams could put instructions and checklists on equipment and review submissions in one place.
           </p>
 
           <p>
@@ -95,9 +87,9 @@ export function FounderStorySection() {
               href="/templates"
               className="font-medium text-slate-900 underline decoration-action-green/60 decoration-2 underline-offset-4 transition-colors hover:text-action-green"
             >
-              100+ global B2B compliance templates
+              inspection templates for site review
             </Link>{" "}
-            (OSHA, ISO, HACCP, FSSAI) and works in{" "}
+            and offers a worker interface in{" "}
             <span className="font-medium text-slate-900 underline decoration-action-green/60 decoration-2 underline-offset-4">
               5 languages
             </span>{" "}
@@ -115,10 +107,10 @@ export function FounderStorySection() {
               </span>
               <div>
                 <strong className="font-semibold text-slate-900">
-                  Zero app, zero login for workers:
-                </strong>{" "}
-                Stick a QR on the machine. Workers scan it with any phone
-                camera, pick their language, and finish the check in 30 seconds.
+                  Scan in a browser
+                </strong>
+                <br />
+                Workers can open the checklist by QR and enter a staff PIN where required.
               </div>
             </li>
 
@@ -128,11 +120,10 @@ export function FounderStorySection() {
               </span>
               <div>
                 <strong className="font-semibold text-slate-900">
-                  Fake-proof audits:
-                </strong>{" "}
-                Live camera photos with GPS + timestamp watermarks, digital
-                signatures, and instant WhatsApp alerts when equipment is marked
-                Faulty.
+                  Photos for review
+                </strong>
+                <br />
+                A timestamp or location can add context. An identical file can trigger a review. These signals cannot establish who performed a check.
               </div>
             </li>
 
@@ -142,10 +133,10 @@ export function FounderStorySection() {
               </span>
               <div>
                 <strong className="font-semibold text-slate-900">
-                  Flat, honest pricing:
-                </strong>{" "}
-                Unlimited worker scans without paying $24/seat. Export 1-click
-                Audit PDFs whenever an inspector walks in.
+                  One-time passes
+                </strong>
+                <br />
+                Paid plans last 30 days and include CSV export and bulk sticker printing.
               </div>
             </li>
           </ol>

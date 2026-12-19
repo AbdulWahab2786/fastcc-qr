@@ -88,6 +88,14 @@ async function CompareContent({ params }: ComparePageProps) {
         </h1>
         <p className="mt-3 max-w-3xl text-base leading-relaxed text-ink-muted">
           {comparison.subheadline}
+          {comparison.source && (
+            <>
+              {" "}
+              <a className="text-utility-blue underline" href={comparison.source}>
+                See {comparison.competitorName} documentation
+              </a>
+            </>
+          )}
         </p>
 
         <ul className="mt-5 grid gap-2.5 sm:grid-cols-3">
@@ -190,11 +198,10 @@ async function CompareContent({ params }: ComparePageProps) {
       <section className="mt-8 flex flex-col justify-between gap-4 rounded-xl border border-border bg-surface p-6 sm:flex-row sm:items-center">
         <div>
           <h2 className="text-lg font-bold text-ink">
-            Generate your first shop-floor QR in 30 seconds
+            Create your first shop-floor QR
           </h2>
           <p className="mt-1 text-sm text-ink-muted">
-            Upload a short SOP video, snap a paper checklist, or paste a link —
-            zero login required.
+            Upload a short SOP video, snap a paper checklist, or paste a link.
           </p>
         </div>
         <Link

@@ -12,6 +12,7 @@ export interface CompetitorComparison {
   metaTitle: string;
   metaDescription: string;
   pricingHighlight: string;
+  source: string;
   keyDifferentiators: string[];
   rows: ComparisonRow[];
   whoShouldSwitch: {
@@ -29,54 +30,40 @@ export const COMPARISONS: Record<
     competitorName: "SOPX",
     headline: "FastCC QR vs. SOPX",
     subheadline:
-      "Get AI video-to-SOP extraction, multilingual frontline instructions, and permanent shop-floor QR codes without SOPX's $199/mo enterprise contract.",
-    metaTitle: "FastCC QR vs. SOPX — Free Permanent Operational QRs & Multilingual SOPs",
+      "SOPX Standard costs US$199 per month billed annually (US$2,388 a year). Monthly billing is US$249. Enterprise pricing is custom.",
+    metaTitle: "FastCC QR vs. SOPX | QR inspections and SOP pricing",
     metaDescription:
-      "Compare FastCC QR and SOPX. Skip $199/mo enterprise pricing with free-forever permanent QRs, AI video-to-SOP generation, and Hindi, Hinglish, Telugu & Tamil support.",
-    pricingHighlight: "Free-forever permanent QRs vs. $199/mo enterprise tiers",
+      "Compare FastCC QR inspection passes with SOPX Standard at US$199 per month billed annually. Compare creation, sharing and worker access.",
+    pricingHighlight: "SOPX Standard · US$199/month billed annually",
+    source: "https://sopx.io/pricing/",
     keyDifferentiators: [
-      "Free-forever permanent operational QR codes — no forced $199/mo enterprise plan to keep shop-floor labels active.",
-      "Native Indian & regional frontline languages (English, Hindi, Hinglish, Telugu, Tamil) out of the box.",
-      "Zero-login mobile worker scan page with 48px+ tap targets and instant inspection logging.",
+      "FastCC QR offers up to 10 QR codes on Free.",
+      "Review each draft before printing labels for the shop floor.",
+      "SOPX Standard includes three creators and viewer access.",
     ],
     rows: [
       {
-        feature: "Starting Price",
-        fastcc: "Free-forever permanent operational QRs",
-        competitor: "$199/mo enterprise pricing",
+        feature: "Billing",
+        fastcc: "Free or one-time 30-day passes",
+        competitor: "Standard is US$199/month billed annually or US$249 monthly",
       },
       {
-        feature: "AI Video-to-SOP",
-        fastcc: "Upload a 60s shop-floor video → numbered SOP + QC checklist",
-        competitor: "Enterprise workflow setup required",
+        feature: "Procedure creation",
+        fastcc: "Draft from video or paper and review each QR",
+        competitor: "Create procedures from video or PDF",
       },
       {
-        feature: "Regional Language Support",
-        fastcc: "Built-in English, Hindi, Hinglish, Telugu & Tamil switcher",
-        competitor: "Limited to enterprise localization add-ons",
-      },
-      {
-        feature: "Frontline Worker Access",
-        fastcc: "Zero-login, zero-app mobile web scan (/q/[id])",
-        competitor: "Seat-based workspace onboarding",
-      },
-      {
-        feature: "Paper Checklist Digitization",
-        fastcc: "Snap a photo → instant mobile PASS/FAIL form",
-        competitor: "Manual template configuration",
-      },
-      {
-        feature: "Print-Ready Label Studio",
-        fastcc: "A4 Wall Poster, Equipment Plate & Thermal Sticker presets",
-        competitor: "Basic QR export",
+        feature: "Worker access",
+        fastcc: "Browser scan with an optional staff PIN policy",
+        competitor: "Browser access and public SOP links",
       },
     ],
     whoShouldSwitch: {
-      title: "Who Should Switch from SOPX to FastCC QR",
+      title: "When to consider FastCC QR",
       points: [
-        "SMB manufacturers, D2C fulfillment warehouses, and cloud kitchens that cannot justify $199/mo per facility.",
-        "Operations teams with multilingual shop-floor staff who need instant Hindi, Hinglish, Telugu, or Tamil instructions on a single tap.",
-        "Supervisors who want to print permanent machine plates and start collecting inspection logs in under 60 seconds without IT procurement.",
+        "You need QR labels linked to equipment checks.",
+        "Your supervisors need to review submitted results.",
+        "You prefer a 30-day pass without automatic renewal.",
       ],
     },
   },
@@ -85,54 +72,40 @@ export const COMPARISONS: Record<
     competitorName: "Clappia",
     headline: "FastCC QR vs. Clappia",
     subheadline:
-      "Skip manual drag-and-drop form building, per-user fees, and mandatory app installs. Turn any shop-floor video or paper register into a scannable mobile web SOP in seconds.",
-    metaTitle: "FastCC QR vs. Clappia — Zero-App AI SOPs Without Per-User Pricing",
+      "Both support browser submissions. With Link Sharing enabled, Clappia guests can open a link or scan a QR code and submit without signing in.",
+    metaTitle: "FastCC QR vs. Clappia | Browser access and QR inspections",
     metaDescription:
-      "Compare FastCC QR and Clappia. Avoid ₹450–₹600/user/mo fees and mandatory app installs with AI video/paper auto-generation and zero-login mobile web scans.",
-    pricingHighlight: "Zero per-user fees vs. ₹450–₹600/user/mo",
+      "Clappia Link Sharing lets guests submit in a browser by link or QR code without login. Compare this with FastCC QR equipment checklists and optional staff PINs.",
+    pricingHighlight: "Compare guest access and inspection workflows",
+    source: "https://help.clappia.com/help/link-sharing",
     keyDifferentiators: [
-      "AI Video-to-SOP and Paper-to-Form auto-generation replaces hours of manual drag-and-drop form building.",
-      "Zero-app mobile web scan — contract workers and floor staff scan with any phone camera and submit logs with no app download or login.",
-      "No per-user seat tax as your shift headcount grows, unlike Clappia's ₹450–₹600/user/mo plans.",
+      "FastCC QR connects labels to equipment checks.",
+      "Clappia Link Sharing makes a selected app public.",
+      "Check which records need staff identification before sharing a link.",
     ],
     rows: [
       {
-        feature: "Pricing Model",
-        fastcc: "Free permanent QRs — no per-worker seat tax",
-        competitor: "Per-user pricing starting at ₹450–₹600/user/mo",
+        feature: "Guest access",
+        fastcc: "Browser scan without sign-in on open checklists",
+        competitor: "Guest browser submissions by link or QR with Link Sharing enabled",
       },
       {
-        feature: "Form & SOP Creation",
-        fastcc: "AI auto-generates from a 60s video or paper photo",
-        competitor: "Manual drag-and-drop no-code form builder",
+        feature: "Access settings",
+        fastcc: "Workspace staff PIN option",
+        competitor: "Public links can be disabled for each app",
       },
       {
-        feature: "Worker App Requirement",
-        fastcc: "Zero app install, zero login — works in any mobile browser",
-        competitor: "Requires Clappia mobile app & user login",
-      },
-      {
-        feature: "Multilingual Floor Switcher",
-        fastcc: "One-tap English, Hindi, Hinglish, Telugu & Tamil",
-        competitor: "Manual multi-language field setup",
-      },
-      {
-        feature: "Industrial QR Label Printing",
-        fastcc: "Built-in A4 Poster, Machine Plate & 58mm Thermal Sticker",
-        competitor: "Not built for shop-floor label printing",
-      },
-      {
-        feature: "Setup Time",
-        fastcc: "Under 60 seconds from upload to printed QR",
-        competitor: "Hours of app configuration & user provisioning",
+        feature: "Distribution",
+        fastcc: "Printable equipment labels and paid bulk sticker sheets",
+        competitor: "Downloadable QR for the shared app",
       },
     ],
     whoShouldSwitch: {
-      title: "Who Should Switch from Clappia to FastCC QR",
+      title: "When to consider FastCC QR",
       points: [
-        "Factories, warehouses, and field teams with high seasonal or contract worker turnover where paying ₹450–₹600/user/mo and forcing app installs fails.",
-        "Supervisors tired of manually rebuilding paper logbooks field-by-field when a single photo can digitize the form automatically.",
-        "Teams that need a physical QR sticker on every machine or packing table that any worker can scan and sign off in 10 seconds.",
+        "Your starting point is a paper checklist or procedure video.",
+        "You need printable equipment labels.",
+        "You want inspection results and photo flags in a supervisor view.",
       ],
     },
   },
@@ -141,54 +114,35 @@ export const COMPARISONS: Record<
     competitorName: "Uniqode",
     headline: "FastCC QR vs. Uniqode",
     subheadline:
-      "Uniqode is built for marketing campaigns with strict dynamic QR and form caps. FastCC QR is built for shop-floor operations with unlimited permanent QRs and AI SOPs.",
-    metaTitle: "FastCC QR vs. Uniqode — Unlimited Operational QRs vs. 15-QR Caps",
+      "Compare QR campaigns and digital forms with equipment checks and inspection logs.",
+    metaTitle: "FastCC QR vs. Uniqode | QR workflows",
     metaDescription:
-      "Compare FastCC QR and Uniqode. Move past Uniqode's $9/mo Essential caps (15 dynamic QRs & 100 form responses/yr) with unlimited permanent operational QRs and AI SOPs.",
-    pricingHighlight: "Unlimited permanent operational QRs vs. 15 QRs & 100 responses/yr at $9/mo",
+      "Compare QR workflows for marketing campaigns, lead collection, inspection checklists and shop-floor procedures.",
+    pricingHighlight: "Compare QR use cases and plans",
+    source: "https://www.uniqode.com/pricing",
     keyDifferentiators: [
-      "Unlimited permanent operational QR codes — never hit Uniqode's Essential plan cap of 15 dynamic QRs.",
-      "No annual 100-response ceiling on frontline checklists, unlike Uniqode's $9/mo Essential tier.",
-      "Purpose-built for industrial SOPs, multilingual floor instructions, and inspection logging rather than marketing link tracking.",
+      "FastCC QR links equipment to procedures and inspections.",
+      "Uniqode supports campaign analytics and online forms.",
+      "Check plan limits for your expected QR and response volume.",
     ],
     rows: [
       {
-        feature: "Primary Focus",
-        fastcc: "Industrial SOPs, checklists & frontline inspection logs",
-        competitor: "Marketing campaigns, vCards & link analytics",
+        feature: "QR use",
+        fastcc: "Equipment labels and mobile checklists",
+        competitor: "Dynamic QR codes and digital campaigns",
       },
       {
-        feature: "Dynamic QR Limit",
-        fastcc: "Unlimited permanent operational QRs",
-        competitor: "Capped at 15 dynamic QRs on Essential ($9/mo)",
-      },
-      {
-        feature: "Form Response Limit",
-        fastcc: "Built for daily shift & machine inspection logs",
-        competitor: "Capped at 100 form responses/year on Essential",
-      },
-      {
-        feature: "AI Video-to-SOP & Paper OCR",
-        fastcc: "Included — video & paper photo to multilingual SOP/form",
-        competitor: "Not available",
-      },
-      {
-        feature: "Multilingual Worker UI",
-        fastcc: "Sticky English, Hindi, Hinglish, Telugu & Tamil switcher",
-        competitor: "Standard static landing pages",
-      },
-      {
-        feature: "Shop-Floor Print Presets",
-        fastcc: "A4 Poster, Machine Plate & Thermal Sticker SVG/PNG",
-        competitor: "General-purpose QR image downloads",
+        feature: "Data collection",
+        fastcc: "Inspection answers and supervisor reports",
+        competitor: "Forms and lead collection",
       },
     ],
     whoShouldSwitch: {
-      title: "Who Should Switch from Uniqode to FastCC QR",
+      title: "When to consider FastCC QR",
       points: [
-        "Operations managers who outgrew Uniqode's 15-QR cap as soon as they labeled more than a single production line or warehouse aisle.",
-        "Teams running daily or per-shift inspections that burn through Uniqode's 100 responses/year limit in the first week.",
-        "Plants and D2C brands that need real SOP steps, PASS/FAIL buttons, and photo proof rather than marketing click-through metrics.",
+        "You need a printed code for each asset.",
+        "Your team reviews equipment checks after each shift.",
+        "Workers need a multilingual inspection interface.",
       ],
     },
   },

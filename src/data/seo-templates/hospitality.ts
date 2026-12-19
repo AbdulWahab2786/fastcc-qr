@@ -83,7 +83,7 @@ export const HOSPITALITY_TEMPLATES: SeoTemplate[] = [
       "Twice-daily cold-chain temperature monitoring SOP for walk-in chillers and deep freezers. Prevents time-temperature abuse and bacterial growth in TCS foods.",
     seoTitle: "Walk-In Cooler & Freezer Temperature Log Checklist",
     seoDescription:
-      "Track walk-in cooler (0-4°C) and deep freezer (-18°C) temperatures with this HACCP-compliant daily QR checklist. Catch compressor failures before spoilage.",
+      "Track walk-in cooler (0-4°C) and deep freezer (-18°C) temperatures with this daily QR checklist. Catch compressor failures before spoilage.",
     sopSteps: [
       {
         stepOrder: 1,
@@ -147,7 +147,7 @@ export const HOSPITALITY_TEMPLATES: SeoTemplate[] = [
       "Weekly fire-prevention and sanitation SOP for commercial kitchen Type I exhaust hoods, baffle filters, and grease interceptors. Reduces grease fire risk and drain backups.",
     seoTitle: "Kitchen Exhaust Hood & Grease Trap Cleaning SOP",
     seoDescription:
-      "NFPA 96 compliant kitchen exhaust hood, baffle filter, and grease trap cleaning checklist. Prevent commercial kitchen grease fires and plumbing blockages.",
+      "Kitchen exhaust hood, baffle filter, and grease trap cleaning checklist. Prevent commercial kitchen grease fires and plumbing blockages.",
     sopSteps: [
       {
         stepOrder: 1,
@@ -280,10 +280,10 @@ export const HOSPITALITY_TEMPLATES: SeoTemplate[] = [
     complianceStandards: ["CDC MAHC", "WHO Pool Guidelines", "OSHA", "Local Health Dept"],
     frequency: "daily",
     shortDescription:
-      "Daily water chemistry and bather-safety log for hotel and resort swimming pools and spas. Ensures proper disinfection, balanced pH, and compliant lifeguard/safety gear.",
+      "Daily water chemistry and bather-safety log for hotel and resort swimming pools and spas. Record disinfection, pH and safety equipment checks.",
     seoTitle: "Swimming Pool Water pH & Chlorine Test Log SOP",
     seoDescription:
-      "Log daily hotel swimming pool free chlorine (1-3 ppm), pH (7.2-7.8), and water clarity with this CDC MAHC compliant QR inspection checklist.",
+      "Log daily hotel swimming pool free chlorine (1-3 ppm), pH (7.2-7.8), and water clarity with this QR inspection checklist.",
     sopSteps: [
       {
         stepOrder: 1,
@@ -610,7 +610,7 @@ export const HOSPITALITY_TEMPLATES: SeoTemplate[] = [
       "Hourly guest and staff restroom cleanliness, disinfection, and supply-restock log. Protects brand reputation and prevents foodborne illness transmission via contaminated hands.",
     seoTitle: "Restaurant Restroom Hourly Sanitization Log SOP",
     seoDescription:
-      "Keep restaurant restrooms spotless and health-code compliant with an hourly QR sanitization log. Track toilet disinfection, soap stock, and dry floors.",
+      "Record hourly restaurant restroom cleaning with a QR sanitization log. Track toilet disinfection, soap stock, and dry floors.",
     sopSteps: [
       {
         stepOrder: 1,

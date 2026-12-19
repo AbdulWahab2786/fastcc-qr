@@ -10,7 +10,7 @@ import type { PlanTier } from "@/types/database";
 export const metadata: Metadata = {
   title: "Pricing — FastCC QR",
   description:
-    "Transparent INR pricing for industrial QR SOPs, live GPS photo proof, 5-language worker checklists, A4 sticker sheets, and FSSAI/ISO audit PDF exports.",
+    "Compare Free, Pro and Business for QR checklists, inspection PDFs, photo review and bulk label printing. Paid access uses one-time 30-day INR passes.",
   alternates: {
     canonical: "https://qrfast.cc/pricing",
   },

@@ -148,7 +148,7 @@ export const LOGISTICS_TEMPLATES: SeoTemplate[] = [
       "Daily temperature, humidity, and door-seal verification log for refrigerated warehouses, blast chillers, and outbound reefer trailers.",
     seoTitle: "Cold Chain Reefer & Warehouse Temp Log Template",
     seoDescription:
-      "Track cold storage and reefer trailer temperatures with this GDP and FSMA compliant cold chain inspection checklist and excursion SOP.",
+      "Track cold storage and reefer trailer temperatures with this cold chain inspection checklist and excursion SOP.",
     sopSteps: [
       {
         stepOrder: 1,
@@ -401,7 +401,7 @@ export const LOGISTICS_TEMPLATES: SeoTemplate[] = [
       {
         question: "Why should the outbound seal number be photographed after the tug test?",
         answer:
-          "A timestamped photo of the locked, tug-tested seal provides indisputable chain-of-custody proof for C-TPAT and ISO 28000 audits in case of transit tampering claims.",
+          "A timestamped photo of the locked, tug-tested seal can support a review of a reported seal issue alongside shipment records.",
       },
       {
         question: "What does a tug test on a container bolt seal verify?",
@@ -420,7 +420,7 @@ export const LOGISTICS_TEMPLATES: SeoTemplate[] = [
       "Weekly life-safety walkthrough verifying unobstructed emergency exits, sprinkler head clearance, fire extinguisher access, and pedestrian walkways.",
     seoTitle: "Warehouse Fire Exit & Aisle Clearance Audit",
     seoDescription:
-      "Keep warehouses OSHA 1910.37 and NFPA 101 compliant. Audit emergency exit doors, 18-inch sprinkler clearance, and pedestrian aisles weekly.",
+      "Record warehouse safety checks. Audit emergency exit doors, 18-inch sprinkler clearance, and pedestrian aisles weekly.",
     sopSteps: [
       {
         stepOrder: 1,
@@ -548,7 +548,7 @@ export const LOGISTICS_TEMPLATES: SeoTemplate[] = [
       "Fast daily pre-trip safety inspection for delivery vans, box trucks, and tractor-trailers focusing on tyres, air brakes, lighting, and cargo doors.",
     seoTitle: "Fleet Tyre, Brake & Lights Pre-Trip Checklist",
     seoDescription:
-      "Daily commercial fleet pre-trip checklist for tyres, air brakes, lights, and mirrors. Stay DOT compliant and reduce roadside breakdowns.",
+      "Daily commercial fleet pre-trip checklist for tyres, air brakes, lights, and mirrors. Document issues for maintenance review.",
     sopSteps: [
       {
         stepOrder: 1,

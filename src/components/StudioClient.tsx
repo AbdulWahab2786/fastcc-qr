@@ -1162,33 +1162,38 @@ export function StudioClient({
       }
 
       if (isOwner && supabaseConfigured) {
-        const supabase = createClient();
-        const fileId =
-          typeof crypto !== "undefined" && crypto.randomUUID
-            ? crypto.randomUUID()
-            : `${Date.now()}`;
-        const storagePath = `${record.short_code}/master-sample-${Date.now()}-${fileId}.${prepared.ext}`;
-        const { error: uploadError } = await supabase.storage
-          .from("inspection-photos")
-          .upload(storagePath, prepared.blob, {
-            contentType: prepared.mime,
-            cacheControl: "3600",
-            upsert: false,
-          });
-        if (uploadError) {
+        const form = new FormData();
+        form.set(
+          "photo",
+          new File([prepared.blob], `master-sample.${prepared.ext}`, {
+            type: prepared.mime,
+          }),
+        );
+        const res = await fetch(
+          `/api/qr/${encodeURIComponent(record.id)}/master-sample`,
+          { method: "POST", body: form },
+        );
+        const body = (await res.json().catch(() => null)) as {
+          error?: string;
+          masterSamplePhotoUrl?: string;
+          qr?: QrCodeRow;
+        } | null;
+        if (!res.ok || !body?.masterSamplePhotoUrl) {
           setMasterSampleError(
-            uploadError.message || "Could not upload Master Sample photo.",
+            body?.error || "Could not upload Master Sample photo.",
           );
           return;
         }
-        const { data: publicUrlData } = supabase.storage
-          .from("inspection-photos")
-          .getPublicUrl(storagePath);
-        if (!publicUrlData.publicUrl) {
-          setMasterSampleError("Uploaded photo, but could not resolve public URL.");
-          return;
+        if (body.qr) {
+          saveLocalQrRecord(body.qr);
+          setSavedRecordOverride(body.qr);
         }
-        await persistMasterSamplePhotoUrl(publicUrlData.publicUrl);
+        setIpqcSpecsOverride((prev) =>
+          prev
+            ? { ...prev, master_sample_photo_url: body.masterSamplePhotoUrl! }
+            : null,
+        );
+        router.refresh();
       } else {
         const dataUrl = await blobToDataUrl(prepared.blob);
         if (!dataUrl) {
@@ -1213,7 +1218,32 @@ export function StudioClient({
     if (!canPersistChanges) return;
     setUploadingMasterSample(true);
     try {
-      await persistMasterSamplePhotoUrl("");
+      if (isOwner && supabaseConfigured) {
+        const res = await fetch(
+          `/api/qr/${encodeURIComponent(record.id)}/master-sample`,
+          { method: "DELETE" },
+        );
+        const body = (await res.json().catch(() => null)) as {
+          error?: string;
+          qr?: QrCodeRow;
+        } | null;
+        if (!res.ok) {
+          setMasterSampleError(
+            body?.error || "Failed to remove Master Sample photo.",
+          );
+          return;
+        }
+        if (body?.qr) {
+          saveLocalQrRecord(body.qr);
+          setSavedRecordOverride(body.qr);
+        }
+        setIpqcSpecsOverride((prev) =>
+          prev ? { ...prev, master_sample_photo_url: "" } : null,
+        );
+        router.refresh();
+      } else {
+        await persistMasterSamplePhotoUrl("");
+      }
     } catch (err) {
       setMasterSampleError(
         err instanceof Error
@@ -3423,7 +3453,7 @@ export function StudioClient({
                 {!canPersistChanges ? (
                   <p className="rounded-lg border border-border bg-canvas px-3 py-2.5 text-xs text-ink-muted">
                     Sign in as the QR owner to view private frontline inspection
-                    logs and download FSSAI / ISO compliance audit reports.
+                    logs and download inspection reports.
                   </p>
                 ) : (
                   <>

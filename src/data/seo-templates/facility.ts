@@ -552,7 +552,7 @@ export const FACILITY_TEMPLATES: SeoTemplate[] = [
       "Daily visual and status verification of the main Fire Alarm Control Panel (FACP) and repeater panels for trouble, supervisory, or disabled zones.",
     seoTitle: "Fire Alarm Control Panel (FACP) Daily Check SOP",
     seoDescription:
-      "Keep building life-safety systems compliant with a daily NFPA 72 FACP inspection checking AC power, trouble LEDs, disabled zones, and printers.",
+      "Record daily fire alarm panel checks covering AC power, trouble LEDs, disabled zones, and printers.",
     sopSteps: [
       {
         stepOrder: 1,
