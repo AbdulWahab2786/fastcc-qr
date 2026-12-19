@@ -169,3 +169,43 @@ Permanent engineering record of production milestones, feature advancements, dat
   - [x] `npx tsc --noEmit` (exit 0)
   - [x] `npm run lint` (0 errors)
   - [x] `npx next build --webpack` (exit 0)
+
+---
+
+## Phase E: Codex Handoff Integration & Hardening
+
+### [TASK-07] — Codex Security/Privacy/Billing/Legal/Copy Handoff Integration + IPQC Compatibility & Concurrency Safeguards
+- **Date**: 2026-12-19
+- **Branch / Base**: `integration/codex-handoff-47402eb` (branched from `47402eb`, isolated worktree `E:\FastCC-integration-47402eb`; `main` untouched)
+- **Integrated Workstreams (65 paths from Codex handoff + integration fixes)**:
+  - `01-inspection`: Fail-closed `inspectionAccess`, private `inspection-proofs-v2` bucket (`011_inspection_proofs.sql`), server-mediated multipart photo upload & SHA-256 fingerprinting, owner-scoped `/api/inspection-photo/[id]`, redacted exports/webhooks/REST/MCP/WhatsApp alerts, guest cloud photo disabled, retriable deletion, account export pagination.
+  - `02-billing`: Transactional `grant_captured_pass` RPC (`012_captured_pass.sql`), strict Razorpay payment+order verification, same-ID recovery UI (`Check and restore access`).
+  - `03-legal`: Unpublished DPDP & counsel-review drafts under `docs/legal/` (held pending founder entity confirmation and Indian technology counsel review).
+  - `03-copy` & `04-workflow`: Marketing/competitor claim corrections (Clappia guest submissions, SOPX pricing), synthetic `ForkliftWalkthrough` on `/how-it-works` and `/templates/forklift-pre-shift-safety-mechanical-check`, updated `robots.ts`, `llms.txt`, `llms-full.txt`.
+  - `05-evidence`: Release/cutover runbooks (`docs/RELEASE.md`, `docs/inspection.md`, `docs/billing.md`) and automated regression suites.
+- **Conflicts Resolved & IPQC Compatibility Fixes**:
+  - `src/app/api/worker/submit-inspection/route.ts`: Merged fail-closed `inspectionAccess`, multipart private upload, strict client `photoUrl`/`photoHash` rejection, `reference` reconciliation UUID, and full IPQC payload sanitization/mapping (`batch_lot_no`, `disposition`, `report_no`, `ipqc_payload`).
+  - `src/components/WorkerScanClient.tsx` & `src/components/IpqcScanForm.tsx`: Propagated `allowPhoto`, migrated IPQC submissions to `multipart/form-data`, removed silent `savedLocally` fallback on online errors, removed legacy `uploadInspectionPhoto` and WhatsApp `photoUrl` leaks, preserved `isIpqcMode` and `production_paused`.
+  - `src/lib/inspection-access.ts`: Updated `workerConfig` to preserve sanitized IPQC config (`qc_mode`, `production_paused`, `ipqc_specs`, `ipqc_dimensions`, `ipqc_fitments`, `ipqc_visual_defects`) while stripping private fields (`manager_whatsapp`, `user_id`, etc.) and redacting locked QRs.
+  - `src/app/api/qr/[id]/master-sample/route.ts` & `src/components/StudioClient.tsx`: Replaced direct browser uploads to deprecated public `inspection-photos` bucket with server-mediated private storage under `inspection-proofs-v2/{owner}/{qrId}/master-sample/{fileId}` (authorized for workspace owner or valid worker session).
+  - `src/lib/whatsapp.ts`: Removed `photoUrl` from `buildIpqcWhatsAppAlertUrl` to match `buildFaultyWhatsAppAlertUrl`.
+  - `src/types/database.ts`, `src/lib/qr-utils.ts`, `src/components/CookieConsentBanner.tsx`: Kept all 7 IPQC columns + added `verified_pin_version` and `deletion_started_at`, removed unused `uploadInspectionPhoto`, and kept clean `useSyncExternalStore` hydration fix.
+- **Additional Engineering Safeguards (`013_integration_safeguards.sql`)**:
+  - Added `workspace_settings.deletion_started_at` write-fence checked by `check_worker_log()` and `prevent_qr_write_during_deletion()` triggers under `FOR SHARE` lock; `DELETE /api/account` fences writes and bumps `pin_version` before draining storage and cleans `billing_verify:${user.id}:%` buckets.
+  - Added `DELETE /api/qr/[id]` (`DashboardClient.tsx`) to drain unambiguous `inspection-proofs-v2/{owner}/{qrId}` before deleting individual QR rows (leaving legacy `inspection-photos` objects untouched).
+  - Added service-only `check_billing_verify_rate_limit` RPC (10 req / 60s) with in-memory fallback in `src/app/api/billing/verify/route.ts`.
+- **DB Migrations**: `010_ipqc_moulding_inspection.sql`, `011_inspection_proofs.sql`, `012_captured_pass.sql`, `013_integration_safeguards.sql` (synthetic chain `001`–`013` verified in PGlite; **NOT applied to production**).
+- **Verification Checklist**:
+  - [x] `node --test scripts/eval-inspection.mjs` (14/14 passed)
+  - [x] `node scripts/eval-inspection-db.mjs` (1/1 passed)
+  - [x] `node scripts/eval-billing.mjs` (5/5 passed, including `429` rate limit)
+  - [x] `node scripts/eval-release-db.mjs` (`001`–`013` chain + integration assertions passed)
+  - [x] `node scripts/run-agent-ops-evals.mjs` (5/5 passed)
+  - [x] `node scripts/run-ipqc-sprint1-evals.mjs` (6/6 passed)
+  - [x] `node scripts/run-ipqc-sprint2-evals.mjs` (5/5 passed)
+  - [x] `node scripts/eval-billing-ui.mjs` (passed in Chrome)
+  - [x] `node scripts/eval-public.mjs` (4/4 passed)
+  - [x] `node scripts/eval-browser.mjs` (passed in Chrome; port 3011 torn down cleanly)
+  - [x] `npx tsc --noEmit --incremental false` (exit 0)
+  - [x] `npm run lint` (0 errors, 1 pre-existing `DashboardClient` warning)
+  - [x] `npm run build` (exit 0, 154/154 pages)
