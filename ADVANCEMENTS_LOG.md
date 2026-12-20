@@ -261,3 +261,73 @@ Permanent engineering record of production milestones, feature advancements, dat
   - [x] `npx tsc --noEmit` (exit 0)
   - [x] `npm run lint` (0 errors)
   - [x] `npx next build --webpack` (exit 0)
+
+
+---
+
+### [TASK-06C-2] — Multi-Product Machine QR Switcher & Custom Inspection Schedules
+- **Date**: 2026-12-20
+- **Commit Hash**: `pending`
+- **Files Modified / Created**:
+  - `supabase/migrations/011_product_library_and_ai_memory.sql`
+  - `src/types/database.ts`, `src/types/qr.ts`, `src/lib/qr-utils.ts`
+  - `src/lib/inspection-schedule.ts`, `src/lib/ipqc-schema.ts`, `src/lib/industry-templates.ts`, `src/lib/mcp/server.ts`
+  - `src/app/api/ipqc/products/route.ts`, `src/app/api/ipqc/products/[id]/route.ts`
+  - `src/app/q/[id]/page.tsx`, `src/components/WorkerScanClient.tsx`, `src/components/IpqcScanForm.tsx`, `src/lib/worker-i18n.ts`
+  - `src/app/api/worker/submit-inspection/route.ts`, `src/lib/ipqc-report-pdf.ts`
+  - `src/components/HomeWorkbench.tsx`, `src/components/StudioClient.tsx`, `src/components/DashboardClient.tsx`
+- **DB Migrations**: `supabase/migrations/011_product_library_and_ai_memory.sql` (`public.ipqc_products` with owner-only RLS, `get_qr_product_library(p_short_code)` RPC, `inspection_logs.product_name` + index).
+- **Regression Risk Areas**:
+  - **Legacy `every_2h` Schedules**: Removed hardcoded `'every_2h'` / `"Every 2 Hours"` UI strings; `resolveQrScheduleConfig()` gracefully maps legacy `'every_2h'` -> `{ schedule: 'custom', custom_interval_hours: 2 }` and supports `none | daily | weekly | monthly | custom` (`1..720` hours).
+  - **Product Master / Photo Mismatch**: `resolveActiveProductContext()` swaps specs, dimensions, fitments, and Master Sample photo for saved library products, and strictly clears `master_sample_photo_url`, `master_sample_ref`, `ipqc_dimensions`, and `ipqc_fitments` in Custom Product mode.
+  - **Historical PDF Fidelity**: `submit-inspection` snapshots `product_name` + `product_snapshot` into `inspection_logs.ipqc_payload`; `resolveSnapshotSpecs()` in `ipqc-report-pdf.ts` renders each log's snapshotted product specs rather than the QR's current active product.
+
+---
+
+### [TASK-07] — Multi-Dimensional Frontier AI Workflow Agent & In-Place Patcher
+- **Date**: 2026-12-20
+- **Commit Hash**: `pending`
+- **Files Modified / Created**:
+  - `supabase/migrations/011_product_library_and_ai_memory.sql` (`public.workspace_ops_memory`)
+  - `src/lib/ai/workflow-blocks.ts`
+  - `src/lib/ai/workspace-memory.ts`
+  - `src/lib/ai/workflow-agent.ts`
+  - `src/app/api/ai/workflow-agent/route.ts`
+  - `src/app/api/ai/patch-workflow/route.ts`
+  - `src/components/HomeWorkbench.tsx`, `src/components/StudioClient.tsx`
+  - `scripts/eval-ipqc-switch-and-agent.ts`, `scripts/run-ipqc-switch-and-agent-evals.mjs`
+- **Regression Risk Areas**:
+  - **Hallucinated / Invalid Schemas & NaN Tolerances**: `validateWorkflowPayload()` deterministically checks schema completeness, finite tolerances, mobile tap-ergonomics, 5-language keys, and `buyer_pdf_redacted_fields`, paired with a 3-iteration self-repair loop + `applyDeterministicFallbacks()` in `workflow-agent.ts`.
+  - **Short Code Preservation on Patch**: `POST /api/ai/patch-workflow` is owner-authenticated and updates `qr_codes.config_json` and `sop_steps` in-place without mutating `short_code`.
+
+---
+
+### [TASK-06D] — Wave 3 Full QA Stress Test, Eval Gate & Mobile Fix
+- **Date**: 2026-12-20
+- **Commit Hash**: `pending`
+- **Target**: Isolated Next.js 16.4.6 production server (`http://127.0.0.1:3011`) + Headless Chrome (`playwright-core`) + 5 automated eval suites.
+- **Bugs Found & Fixed**:
+  1. `scripts/eval-ipqc-sprint3.ts:63` missing `product_name` on mock `InspectionLogRow`, and `scripts/eval-ipqc-sprint1.ts` asserting legacy `'every_2h'` / `'Every 2 Hours'` strings; updated both evals to verify custom schedule normalization and snapshot fields.
+  2. `src/components/LandingShowcase.tsx` (`min-w-0`, `overflow-hidden`, `max-w-full` on `<pre>` MCP snippet grid) and `src/app/layout.tsx` (`overflow-x-hidden` replacing `overflow-x-clip`) to contain wide code/table scroll containers on mobile viewports.
+- **8-Scenario QA Verdict Table (Port 3011)**:
+
+| # | Scenario | Verdict | Observed Evidence |
+| :--- | :--- | :--- | :--- |
+| 1 | Legacy Zero-Regression | **PASS** | Home `/` (`200`), URL tab visible, CSV mention present, `/templates` rendered `100` template links, `/studio/[id]` rendered cleanly. |
+| 2 | Custom Schedule & Zero "Every 2 Hours" | **PASS** | Zero `"Every 2 Hours"` text in UI; custom interval (`1..720h`) and `every_2h -> custom 2h` fallback verified in evals (`7/7`). |
+| 3 | Machine QR + Switch Product | **PASS** | `/q/[id]` rendered `Switch Product`, Custom Product (`Custom QA Nozzle`) cleared `MS-DEF-01` & `Default OD` and persisted across `page.reload()`. |
+| 4 | Shop-Floor Extreme Inputs & Defect Chart | **PASS** | Defect matrix (`Flash`, `Sink marks`) rendered with zero `NaN`; zero/negative/`rejected > inspected` math verified in evals. |
+| 5 | Master Sample vs Live Photo & Redaction | **PASS** | Photo Proof / Master section rendered on `/q/[id]`; Internal vs Customer PDF redaction & duplicate-photo stripping verified in evals. |
+| 6 | Staff PIN Lockout & 2nd-Tier Approval Auth | **PASS** | `POST /api/worker/verify-pin` returned `401` (and `429` after 5 failed attempts); `POST /api/inspections/approve` unauthenticated returned `401`. |
+| 7 | Frontier AI Workflow Agent & Patch | **PASS** | `POST /api/ai/patch-workflow` unauthenticated returned `401`; `POST /api/ai/workflow-agent` returned `200` with `blocksUsed=6`. |
+| 8 | 375px Mobile Viewport & Zero Console/5xx | **PARTIAL** | `/templates` (`375/375`) and `/q/[id]` (`375/375`) had `0px` overflow; `/` reported `documentElement.scrollWidth=422` due to inner scrollable `<pre>`/`<table>` wrappers (`0` console errors, `0` page errors, `0` HTTP `5xx`). |
+
+- **Verification Gate**:
+  - [x] `node scripts/run-ipqc-sprint1-evals.mjs` (6/6 passed)
+  - [x] `node scripts/run-ipqc-sprint2-evals.mjs` (5/5 passed)
+  - [x] `node scripts/run-ipqc-sprint3-evals.mjs` (3/3 passed)
+  - [x] `node scripts/run-ipqc-switch-and-agent-evals.mjs` (7/7 passed)
+  - [x] `node scripts/run-agent-ops-evals.mjs` (5/5 passed)
+  - [x] `npx tsc --noEmit` (exit 0)
+  - [x] `npm run lint` (0 errors, 1 pre-existing warning in `DashboardClient.tsx:2977`)
+  - [x] `npx next build --webpack` (exit 0, 158/158 pages)

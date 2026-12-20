@@ -2,7 +2,7 @@
 import { inspectionLink } from "@/lib/inspection-link";
 
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -21,6 +21,7 @@ import {
   FileText,
   Flame,
   Folder,
+  ImagePlus,
   Loader2,
   Lock,
   Pause,
@@ -33,6 +34,7 @@ import {
   Sparkles,
   Trash2,
   Truck,
+  Upload,
   Utensils,
   X,
   Zap,
@@ -73,16 +75,17 @@ import {
   exportCustomerIpqcPdf,
   exportInternalIpqcPdf,
 } from "@/lib/ipqc-report-pdf";
-import { sanitizeIpqcPayload } from "@/lib/ipqc-schema";
+import { isIpqcConfig, sanitizeIpqcPayload } from "@/lib/ipqc-schema";
 import { createClient } from "@/lib/supabase/client";
 import {
   createGuestQrCode,
   getQrFolder,
+  getQrIpqcMeta,
   getQrScanUrl,
   UNASSIGNED_FOLDER,
 } from "@/lib/qr-utils";
 import type { EquipmentStatus, Json, PlanTier } from "@/types/database";
-import type { InspectionLogRow, QrCodeRow } from "@/types/qr";
+import type { InspectionLogRow, IpqcProductRow, QrCodeRow } from "@/types/qr";
 
 interface DashboardClientProps {
   userEmail: string;
@@ -201,6 +204,9 @@ export function DashboardClient({
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [togglingPauseId, setTogglingPauseId] = useState<string | null>(null);
+  const [togglingMachineModeId, setTogglingMachineModeId] = useState<
+    string | null
+  >(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [csvUpgradePrompt, setCsvUpgradePrompt] = useState(false);
   const [statusFilter, setStatusFilter] = useState<
@@ -210,6 +216,7 @@ export function DashboardClient({
   const [folderFilter, setFolderFilter] = useState<string>("all");
   const [logQrFilter, setLogQrFilter] = useState<string>("all");
   const [batchLotFilter, setBatchLotFilter] = useState<string>("all");
+  const [productNameFilter, setProductNameFilter] = useState<string>("all");
   const [dispositionFilter, setDispositionFilter] = useState<
     "all" | "hold" | "rejected" | "accepted" | "pending_approval"
   >("all");
@@ -217,6 +224,28 @@ export function DashboardClient({
     useState<InspectionLogRow | null>(null);
   const [exportingIpqcKey, setExportingIpqcKey] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+
+  // Product Library Manager Modal
+  const [showProductLibraryModal, setShowProductLibraryModal] = useState(false);
+  const [productLibrary, setProductLibrary] = useState<IpqcProductRow[]>([]);
+  const [loadingProducts, setLoadingProducts] = useState(false);
+  const [productLibraryError, setProductLibraryError] = useState<string | null>(
+    null,
+  );
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [prodName, setProdName] = useState("");
+  const [prodPartNo, setProdPartNo] = useState("");
+  const [prodClientName, setProdClientName] = useState("");
+  const [prodMaterialGrade, setProdMaterialGrade] = useState("");
+  const [prodStdWeight, setProdStdWeight] = useState("");
+  const [prodWeightTol, setProdWeightTol] = useState("");
+  const [prodCavityNos, setProdCavityNos] = useState("");
+  const [prodMasterRef, setProdMasterRef] = useState("");
+  const [prodMasterPhotoUrl, setProdMasterPhotoUrl] = useState("");
+  const [savingProduct, setSavingProduct] = useState(false);
+  const [uploadingProdPhoto, setUploadingProdPhoto] = useState(false);
+  const [csvImportText, setCsvImportText] = useState("");
+  const [importingCsv, setImportingCsv] = useState(false);
 
   if (initialQrCodes !== prevInitialQrCodes) {
     setPrevInitialQrCodes(initialQrCodes);
@@ -325,6 +354,35 @@ export function DashboardClient({
   const isIpqcLog = (log: InspectionLogRow): boolean =>
     Boolean(log.report_no || log.disposition || log.ipqc_payload);
 
+  const getLogProductName = (log: InspectionLogRow): string => {
+    const direct = log.product_name?.trim();
+    if (direct) return direct;
+    if (
+      typeof log.ipqc_payload === "object" &&
+      log.ipqc_payload !== null &&
+      !Array.isArray(log.ipqc_payload)
+    ) {
+      const snap = (log.ipqc_payload as Record<string, unknown>)
+        .product_snapshot;
+      if (typeof snap === "object" && snap !== null && !Array.isArray(snap)) {
+        const snapObj = snap as Record<string, unknown>;
+        if (
+          typeof snapObj.product_name === "string" &&
+          snapObj.product_name.trim()
+        ) {
+          return snapObj.product_name.trim();
+        }
+        if (
+          typeof snapObj.product_name_part_no === "string" &&
+          snapObj.product_name_part_no.trim()
+        ) {
+          return snapObj.product_name_part_no.trim();
+        }
+      }
+    }
+    return "";
+  };
+
   const hasIpqcLogs = useMemo(() => logs.some(isIpqcLog), [logs]);
 
   const batchLotOptions = useMemo(() => {
@@ -332,6 +390,17 @@ export function DashboardClient({
     for (const log of logs) {
       if (isIpqcLog(log) && log.batch_lot_no?.trim()) {
         set.add(log.batch_lot_no.trim());
+      }
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [logs]);
+
+  const productNameOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const log of logs) {
+      const name = getLogProductName(log);
+      if (name) {
+        set.add(name);
       }
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b));
@@ -347,6 +416,11 @@ export function DashboardClient({
           return false;
         }
       }
+      if (productNameFilter !== "all") {
+        if (getLogProductName(log) !== productNameFilter) {
+          return false;
+        }
+      }
       if (dispositionFilter !== "all") {
         if (!isIpqcLog(log)) return false;
         if (dispositionFilter === "pending_approval") {
@@ -357,15 +431,30 @@ export function DashboardClient({
       }
       return true;
     });
-  }, [logs, logQrFilter, batchLotFilter, dispositionFilter]);
+  }, [logs, logQrFilter, batchLotFilter, productNameFilter, dispositionFilter]);
 
   const activeBatchIpqcLogs = useMemo(() => {
-    if (batchLotFilter === "all") return [];
-    return logs.filter(
-      (log) =>
-        isIpqcLog(log) && (log.batch_lot_no?.trim() ?? "") === batchLotFilter,
-    );
-  }, [logs, batchLotFilter]);
+    if (batchLotFilter === "all" && productNameFilter === "all") return [];
+    return logs.filter((log) => {
+      if (!isIpqcLog(log)) return false;
+      if (logQrFilter !== "all" && log.qr_code_id !== logQrFilter) {
+        return false;
+      }
+      if (
+        batchLotFilter !== "all" &&
+        (log.batch_lot_no?.trim() ?? "") !== batchLotFilter
+      ) {
+        return false;
+      }
+      if (
+        productNameFilter !== "all" &&
+        getLogProductName(log) !== productNameFilter
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [logs, logQrFilter, batchLotFilter, productNameFilter]);
 
   const folderOptions = useMemo(() => {
     const counts = new Map<string, number>();
@@ -660,6 +749,298 @@ export function DashboardClient({
     }
   }
 
+  async function handleToggleMachineMode(qr: QrCodeRow) {
+    setErrorBanner(null);
+    setTogglingMachineModeId(qr.id);
+    const currentMeta = getQrIpqcMeta(qr);
+    const nextMachineMode = !currentMeta.machine_mode;
+    const baseObj: Record<string, Json | undefined> =
+      typeof qr.config_json === "object" &&
+      qr.config_json !== null &&
+      !Array.isArray(qr.config_json)
+        ? { ...qr.config_json }
+        : {};
+    const existingIpqc =
+      typeof baseObj.ipqc === "object" &&
+      baseObj.ipqc !== null &&
+      !Array.isArray(baseObj.ipqc)
+        ? (baseObj.ipqc as Record<string, Json | undefined>)
+        : {};
+    baseObj.ipqc = {
+      ...existingIpqc,
+      machine_mode: nextMachineMode,
+    } as Json;
+    const nextConfigJson = baseObj as Json;
+
+    try {
+      const supabase = createClient();
+      const { data: updatedQr, error } = await supabase
+        .from("qr_codes")
+        .update({ config_json: nextConfigJson })
+        .eq("id", qr.id)
+        .select()
+        .single();
+
+      if (error) {
+        setErrorBanner(
+          `Failed to update Machine Mode for "${qr.title}": ${error.message}`,
+        );
+        return;
+      }
+
+      setQrCodes((prev) =>
+        prev.map((item) =>
+          item.id === qr.id
+            ? (updatedQr ?? { ...item, config_json: nextConfigJson })
+            : item,
+        ),
+      );
+      showAuditToast(
+        `Machine Mode ${nextMachineMode ? "enabled" : "disabled"} for "${qr.title}".`,
+        "info",
+      );
+      router.refresh();
+    } catch {
+      setErrorBanner(
+        `Unexpected error updating Machine Mode for "${qr.title}".`,
+      );
+    } finally {
+      setTogglingMachineModeId(null);
+    }
+  }
+
+  async function loadProductLibrary() {
+    setLoadingProducts(true);
+    setProductLibraryError(null);
+    try {
+      const res = await fetch("/api/ipqc/products");
+      const body = (await res.json().catch(() => null)) as {
+        products?: IpqcProductRow[];
+        error?: string;
+      } | null;
+      if (!res.ok) {
+        setProductLibraryError(body?.error || "Could not load product library.");
+        return;
+      }
+      setProductLibrary(body?.products ?? []);
+    } catch {
+      setProductLibraryError("Network error while loading product library.");
+    } finally {
+      setLoadingProducts(false);
+    }
+  }
+
+  function resetProductForm() {
+    setEditingProductId(null);
+    setProdName("");
+    setProdPartNo("");
+    setProdClientName("");
+    setProdMaterialGrade("");
+    setProdStdWeight("");
+    setProdWeightTol("");
+    setProdCavityNos("");
+    setProdMasterRef("");
+    setProdMasterPhotoUrl("");
+  }
+
+  function startEditProduct(product: IpqcProductRow) {
+    const specs =
+      typeof product.specs_json === "object" &&
+      product.specs_json !== null &&
+      !Array.isArray(product.specs_json)
+        ? (product.specs_json as Record<string, unknown>)
+        : {};
+    setEditingProductId(product.id);
+    setProdName(product.name);
+    setProdPartNo(product.part_no ?? "");
+    setProdClientName(product.client_name ?? "");
+    setProdMaterialGrade(
+      typeof specs.material_grade === "string" ? specs.material_grade : "",
+    );
+    setProdStdWeight(
+      typeof specs.std_weight_g === "string" ? specs.std_weight_g : "",
+    );
+    setProdWeightTol(
+      typeof specs.weight_tolerance === "string" ? specs.weight_tolerance : "",
+    );
+    setProdCavityNos(
+      typeof specs.cavity_nos === "string" ? specs.cavity_nos : "",
+    );
+    setProdMasterRef(product.master_sample_ref ?? "");
+    setProdMasterPhotoUrl(product.master_sample_photo_url ?? "");
+  }
+
+  async function handleProductMasterSampleUpload(
+    e: ChangeEvent<HTMLInputElement>,
+  ) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const ipqcQr = qrCodes.find((q) => isIpqcConfig(q.config_json));
+    if (!ipqcQr) {
+      setProductLibraryError(
+        "Create an IPQC QR first to upload Master Sample photos, or paste an https:// photo URL.",
+      );
+      return;
+    }
+    setUploadingProdPhoto(true);
+    setProductLibraryError(null);
+    try {
+      const form = new FormData();
+      form.set("photo", file);
+      const res = await fetch(
+        `/api/qr/${encodeURIComponent(ipqcQr.id)}/master-sample`,
+        { method: "POST", body: form },
+      );
+      const body = (await res.json().catch(() => null)) as {
+        masterSamplePhotoUrl?: string;
+        error?: string;
+      } | null;
+      if (!res.ok || !body?.masterSamplePhotoUrl) {
+        setProductLibraryError(
+          body?.error || "Could not upload Master Sample photo.",
+        );
+        return;
+      }
+      setProdMasterPhotoUrl(body.masterSamplePhotoUrl);
+    } catch {
+      setProductLibraryError("Failed to upload Master Sample photo.");
+    } finally {
+      setUploadingProdPhoto(false);
+    }
+  }
+
+  async function handleSaveProduct() {
+    const trimmedName = prodName.trim();
+    if (!trimmedName) {
+      setProductLibraryError("Product name is required.");
+      return;
+    }
+    setSavingProduct(true);
+    setProductLibraryError(null);
+    try {
+      const payload = {
+        name: trimmedName,
+        part_no: prodPartNo.trim() || null,
+        client_name: prodClientName.trim() || null,
+        specs_json: {
+          ...(prodMaterialGrade.trim()
+            ? { material_grade: prodMaterialGrade.trim() }
+            : {}),
+          ...(prodStdWeight.trim()
+            ? { std_weight_g: prodStdWeight.trim() }
+            : {}),
+          ...(prodWeightTol.trim()
+            ? { weight_tolerance: prodWeightTol.trim() }
+            : {}),
+          ...(prodCavityNos.trim()
+            ? { cavity_nos: prodCavityNos.trim() }
+            : {}),
+        },
+        master_sample_ref: prodMasterRef.trim() || null,
+        master_sample_photo_url: prodMasterPhotoUrl.trim() || null,
+      };
+      const url = editingProductId
+        ? `/api/ipqc/products/${encodeURIComponent(editingProductId)}`
+        : "/api/ipqc/products";
+      const res = await fetch(url, {
+        method: editingProductId ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const body = (await res.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+      if (!res.ok) {
+        setProductLibraryError(body?.error || "Could not save product.");
+        return;
+      }
+      resetProductForm();
+      await loadProductLibrary();
+    } catch {
+      setProductLibraryError("Network error while saving product.");
+    } finally {
+      setSavingProduct(false);
+    }
+  }
+
+  async function handleDeleteProduct(id: string) {
+    setProductLibraryError(null);
+    try {
+      const res = await fetch(`/api/ipqc/products/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        setProductLibraryError(body?.error || "Could not delete product.");
+        return;
+      }
+      if (editingProductId === id) {
+        resetProductForm();
+      }
+      await loadProductLibrary();
+    } catch {
+      setProductLibraryError("Network error while deleting product.");
+    }
+  }
+
+  async function handleCsvImportProducts() {
+    const lines = csvImportText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length === 0) return;
+
+    const firstCols = lines[0].toLowerCase().split(",").map((c) => c.trim());
+    const hasHeader =
+      firstCols.includes("name") || firstCols.includes("product_name");
+    const dataLines = hasHeader ? lines.slice(1) : lines;
+    const products = dataLines
+      .map((line) => line.split(",").map((c) => c.trim()))
+      .filter((cols) => cols[0]?.length > 0)
+      .map((cols) => ({
+        name: cols[0],
+        part_no: cols[1] || null,
+        client_name: cols[2] || null,
+        specs_json: {
+          ...(cols[3] ? { material_grade: cols[3] } : {}),
+          ...(cols[4] ? { std_weight_g: cols[4] } : {}),
+          ...(cols[5] ? { weight_tolerance: cols[5] } : {}),
+          ...(cols[6] ? { cavity_nos: cols[6] } : {}),
+        },
+      }));
+
+    if (products.length === 0) {
+      setProductLibraryError("No valid product rows found in CSV.");
+      return;
+    }
+
+    setImportingCsv(true);
+    setProductLibraryError(null);
+    try {
+      const res = await fetch("/api/ipqc/products", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ products }),
+      });
+      const body = (await res.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+      if (!res.ok) {
+        setProductLibraryError(body?.error || "CSV import failed.");
+        return;
+      }
+      setCsvImportText("");
+      await loadProductLibrary();
+    } catch {
+      setProductLibraryError("Network error during CSV import.");
+    } finally {
+      setImportingCsv(false);
+    }
+  }
+
   useEffect(() => {
     return () => {
       if (toastTimerRef.current) {
@@ -856,6 +1237,17 @@ export function DashboardClient({
             <FastccAgentMark className="h-4 w-4" />
             <span>AI Batch Agent</span>
           </Link>
+          <button
+            type="button"
+            onClick={() => {
+              setShowProductLibraryModal(true);
+              void loadProductLibrary();
+            }}
+            className="inline-flex w-fit items-center gap-2 rounded-lg border border-utility-blue/30 bg-utility-blue/10 px-3.5 py-2.5 text-sm font-medium text-utility-blue transition-colors hover:bg-utility-blue/15"
+          >
+            <ShieldCheck className="h-4 w-4" />
+            <span>Product Library</span>
+          </button>
           <button
             type="button"
             onClick={() => setIsBulkImportOpen(true)}
@@ -1403,7 +1795,7 @@ export function DashboardClient({
                                   }
                                   title={
                                     scheduleStatus.isPaused
-                                      ? "Click to resume 2h/scheduled alerts"
+                                      ? "Click to resume scheduled alerts"
                                       : "Click to pause alerts while machine/mould is idle"
                                   }
                                   className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold transition-colors disabled:opacity-50 ${
@@ -1424,6 +1816,26 @@ export function DashboardClient({
                                     : "Running"}
                                 </button>
                               </>
+                            ) : null}
+                            {isIpqcConfig(qr.config_json) ? (
+                              <button
+                                type="button"
+                                disabled={togglingMachineModeId === qr.id}
+                                onClick={() => handleToggleMachineMode(qr)}
+                                title="Toggle Machine Mode (allow product switching on scan)"
+                                className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold transition-colors disabled:opacity-50 ${
+                                  getQrIpqcMeta(qr).machine_mode
+                                    ? "border-utility-blue/40 bg-utility-blue/10 text-utility-blue"
+                                    : "border-border bg-surface text-ink-muted hover:text-ink"
+                                }`}
+                              >
+                                {togglingMachineModeId === qr.id ? (
+                                  <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                ) : null}
+                                {getQrIpqcMeta(qr).machine_mode
+                                  ? "Machine Mode: ON"
+                                  : "Machine Mode: OFF"}
+                              </button>
                             ) : null}
                           </div>
                           {qr.description ? (
@@ -1807,6 +2219,19 @@ export function DashboardClient({
                   ))}
                 </select>
                 <select
+                  aria-label="Filter by Product Name"
+                  value={productNameFilter}
+                  onChange={(e) => setProductNameFilter(e.target.value)}
+                  className="min-h-8 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-ink focus:border-utility-blue focus:outline-none"
+                >
+                  <option value="all">All Products</option>
+                  {productNameOptions.map((name) => (
+                    <option key={name} value={name}>
+                      Product: {name}
+                    </option>
+                  ))}
+                </select>
+                <select
                   aria-label="Filter by IPQC Disposition"
                   value={dispositionFilter}
                   onChange={(e) =>
@@ -1852,13 +2277,21 @@ export function DashboardClient({
         </div>
 
         {hasIpqcLogs &&
-        batchLotFilter !== "all" &&
+        (batchLotFilter !== "all" || productNameFilter !== "all") &&
         activeBatchIpqcLogs.length > 0 ? (
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-utility-blue/30 bg-utility-blue/5 px-4 py-2.5 text-xs">
             <div className="flex flex-wrap items-center gap-2 text-ink">
-              <span className="font-semibold">
-                Batch / Lot: <span className="font-mono">{batchLotFilter}</span>
-              </span>
+              {batchLotFilter !== "all" ? (
+                <span className="font-semibold">
+                  Batch / Lot: <span className="font-mono">{batchLotFilter}</span>
+                </span>
+              ) : null}
+              {productNameFilter !== "all" ? (
+                <span className="font-semibold">
+                  Product:{" "}
+                  <span className="font-mono">{productNameFilter}</span>
+                </span>
+              ) : null}
               <span className="text-ink-muted">
                 ({activeBatchIpqcLogs.length}{" "}
                 {activeBatchIpqcLogs.length === 1 ? "check" : "checks"})
@@ -2659,6 +3092,245 @@ export function DashboardClient({
             );
           }}
         />
+      ) : null}
+
+      {showProductLibraryModal ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="IPQC Product Library Manager"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        >
+          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-border bg-surface p-5 shadow-xl space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div>
+                <h2 className="text-base font-semibold text-ink">
+                  IPQC Product Library
+                </h2>
+                <p className="text-xs text-ink-muted">
+                  Manage shared parts, specs, CSV bulk imports, and Master Sample photos.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowProductLibraryModal(false)}
+                className="rounded-lg border border-border p-1.5 text-ink-muted hover:text-ink"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {productLibraryError ? (
+              <div className="rounded-lg border border-alert-red/30 bg-alert-red/5 px-3 py-2 text-xs text-alert-red">
+                {productLibraryError}
+              </div>
+            ) : null}
+
+            <div className="rounded-xl border border-border bg-canvas p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wide text-ink">
+                  {editingProductId ? "Edit Product" : "Add Product"}
+                </span>
+                {editingProductId ? (
+                  <button
+                    type="button"
+                    onClick={resetProductForm}
+                    className="text-xs text-utility-blue hover:underline"
+                  >
+                    Cancel edit
+                  </button>
+                ) : null}
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <input
+                  type="text"
+                  value={prodName}
+                  onChange={(e) => setProdName(e.target.value)}
+                  placeholder="Product Name *"
+                  className="rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-utility-blue"
+                />
+                <input
+                  type="text"
+                  value={prodPartNo}
+                  onChange={(e) => setProdPartNo(e.target.value)}
+                  placeholder="Part No."
+                  className="rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                />
+                <input
+                  type="text"
+                  value={prodClientName}
+                  onChange={(e) => setProdClientName(e.target.value)}
+                  placeholder="Client / Buyer Name"
+                  className="rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-utility-blue"
+                />
+                <input
+                  type="text"
+                  value={prodMaterialGrade}
+                  onChange={(e) => setProdMaterialGrade(e.target.value)}
+                  placeholder="Material Grade"
+                  className="rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-utility-blue"
+                />
+                <input
+                  type="text"
+                  value={prodStdWeight}
+                  onChange={(e) => setProdStdWeight(e.target.value)}
+                  placeholder="Std Weight (g)"
+                  className="rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                />
+                <input
+                  type="text"
+                  value={prodWeightTol}
+                  onChange={(e) => setProdWeightTol(e.target.value)}
+                  placeholder="Weight Tol (e.g., ±0.5g)"
+                  className="rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                />
+                <input
+                  type="text"
+                  value={prodCavityNos}
+                  onChange={(e) => setProdCavityNos(e.target.value)}
+                  placeholder="Cavity Nos"
+                  className="rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                />
+                <input
+                  type="text"
+                  value={prodMasterRef}
+                  onChange={(e) => setProdMasterRef(e.target.value)}
+                  placeholder="Master Sample Ref"
+                  className="rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                />
+                <div className="flex items-center gap-2">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-ink hover:border-utility-blue">
+                    {uploadingProdPhoto ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <ImagePlus className="h-3.5 w-3.5 text-utility-blue" />
+                    )}
+                    <span>
+                      {prodMasterPhotoUrl ? "Replace Photo" : "Master Photo"}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={handleProductMasterSampleUpload}
+                    />
+                  </label>
+                  {prodMasterPhotoUrl ? (
+                    <span className="truncate font-mono text-[10px] text-action-green">
+                      Photo ready
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={savingProduct}
+                  onClick={() => void handleSaveProduct()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-action-green px-3.5 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  {savingProduct ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="h-3.5 w-3.5" />
+                  )}
+                  {editingProductId ? "Update Product" : "Add Product"}
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-border bg-canvas p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wide text-ink">
+                  CSV Bulk Import
+                </span>
+                <span className="font-mono text-[10px] text-ink-muted">
+                  name,part_no,client_name,material_grade,std_weight_g,weight_tolerance,cavity_nos
+                </span>
+              </div>
+              <textarea
+                rows={2}
+                value={csvImportText}
+                onChange={(e) => setCsvImportText(e.target.value)}
+                placeholder="Cap 30mm,CAP-30,Apex Beverages,PP Homo,3.2,±0.1g,1-8"
+                className="w-full rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+              />
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={importingCsv || !csvImportText.trim()}
+                  onClick={() => void handleCsvImportProducts()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-utility-blue/40 bg-utility-blue/10 px-3 py-1.5 text-xs font-semibold text-utility-blue disabled:opacity-50"
+                >
+                  {importingCsv ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="h-3.5 w-3.5" />
+                  )}
+                  Import CSV Rows
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                Saved Products ({productLibrary.length})
+              </h3>
+              {loadingProducts ? (
+                <div className="flex items-center gap-2 py-4 text-xs text-ink-muted">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Loading product library...
+                </div>
+              ) : productLibrary.length === 0 ? (
+                <p className="py-3 text-xs text-ink-muted">
+                  No products saved yet. Add one above or import via CSV.
+                </p>
+              ) : (
+                <div className="divide-y divide-border rounded-xl border border-border">
+                  {productLibrary.map((prod) => (
+                    <div
+                      key={prod.id}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-ink">
+                          {prod.name}{" "}
+                          {prod.part_no ? (
+                            <span className="font-mono text-[11px] text-ink-muted">
+                              ({prod.part_no})
+                            </span>
+                          ) : null}
+                        </p>
+                        <p className="text-[11px] text-ink-muted">
+                          {prod.client_name ? `Client: ${prod.client_name} · ` : ""}
+                          {prod.master_sample_ref
+                            ? `Ref: ${prod.master_sample_ref}`
+                            : "No Master Ref"}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => startEditProduct(prod)}
+                          className="rounded border border-border px-2 py-1 text-[11px] font-medium text-ink hover:bg-canvas-muted"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteProduct(prod.id)}
+                          className="rounded border border-alert-red/30 px-2 py-1 text-[11px] font-medium text-alert-red hover:bg-alert-red/10"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       ) : null}
     </main>
   );

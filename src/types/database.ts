@@ -145,6 +145,7 @@ export interface Database {
           batch_lot_no: string | null;
           disposition: IpqcDisposition | null;
           ipqc_payload: Json | null;
+          product_name: string | null;
           approved_by_name: string | null;
           approved_signature_data: string | null;
           approved_at: string | null;
@@ -167,6 +168,7 @@ export interface Database {
           batch_lot_no?: string | null;
           disposition?: IpqcDisposition | null;
           ipqc_payload?: Json | null;
+          product_name?: string | null;
           approved_by_name?: string | null;
           approved_signature_data?: string | null;
           approved_at?: string | null;
@@ -189,6 +191,7 @@ export interface Database {
           batch_lot_no?: string | null;
           disposition?: IpqcDisposition | null;
           ipqc_payload?: Json | null;
+          product_name?: string | null;
           approved_by_name?: string | null;
           approved_signature_data?: string | null;
           approved_at?: string | null;
@@ -486,6 +489,84 @@ export interface Database {
         };
         Relationships: [];
       };
+      ipqc_products: {
+        Row: {
+          id: string;
+          user_id: string;
+          name: string;
+          part_no: string | null;
+          client_name: string | null;
+          specs_json: Json;
+          dimensions_json: Json;
+          fitment_json: Json;
+          master_sample_photo_url: string | null;
+          master_sample_ref: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          name: string;
+          part_no?: string | null;
+          client_name?: string | null;
+          specs_json?: Json;
+          dimensions_json?: Json;
+          fitment_json?: Json;
+          master_sample_photo_url?: string | null;
+          master_sample_ref?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          name?: string;
+          part_no?: string | null;
+          client_name?: string | null;
+          specs_json?: Json;
+          dimensions_json?: Json;
+          fitment_json?: Json;
+          master_sample_photo_url?: string | null;
+          master_sample_ref?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      workspace_ops_memory: {
+        Row: {
+          user_id: string;
+          company_name: string | null;
+          industry: string | null;
+          default_languages: string[] | null;
+          manager_whatsapp: string | null;
+          default_report_mode: string | null;
+          preferences_json: Json;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          company_name?: string | null;
+          industry?: string | null;
+          default_languages?: string[] | null;
+          manager_whatsapp?: string | null;
+          default_report_mode?: string | null;
+          preferences_json?: Json;
+          updated_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          company_name?: string | null;
+          industry?: string | null;
+          default_languages?: string[] | null;
+          manager_whatsapp?: string | null;
+          default_report_mode?: string | null;
+          preferences_json?: Json;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
@@ -579,6 +660,12 @@ export interface Database {
           remaining: number;
           reset_at: string;
         }[];
+      };
+      get_qr_product_library: {
+        Args: {
+          p_short_code: string;
+        };
+        Returns: Database["public"]["Tables"]["ipqc_products"]["Row"][];
       };
     };
     Enums: Record<string, never>;

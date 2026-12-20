@@ -39,6 +39,7 @@ import {
   Printer,
   Save,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Upload,
   X,
@@ -60,10 +61,13 @@ import {
 } from "@/lib/audit-report-export";
 import { canExportCsv, isPaidPlan } from "@/lib/billing/constants";
 import {
-  getQrSchedule,
   INSPECTION_SCHEDULE_OPTIONS,
   isProductionPaused,
+  MAX_CUSTOM_INTERVAL_HOURS,
+  MIN_CUSTOM_INTERVAL_HOURS,
+  normalizeCustomIntervalHours,
   normalizeInspectionSchedule,
+  resolveQrScheduleConfig,
   type InspectionSchedule,
 } from "@/lib/inspection-schedule";
 import {
@@ -104,7 +108,12 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import type { PaperFormField, VideoSopChecklistItem } from "@/types/ai";
 import type { Json, PlanTier } from "@/types/database";
-import type { InspectionLogRow, QrCodeRow, SopStepRow } from "@/types/qr";
+import type {
+  InspectionLogRow,
+  IpqcProductRow,
+  QrCodeRow,
+  SopStepRow,
+} from "@/types/qr";
 
 interface StudioClientProps {
   routeId: string;
@@ -571,9 +580,42 @@ export function StudioClient({
   const [folderOverride, setFolderOverride] = useState<string | null>(null);
   const [scheduleOverride, setScheduleOverride] =
     useState<InspectionSchedule | null>(null);
+  const [customIntervalHoursOverride, setCustomIntervalHoursOverride] =
+    useState<number | null>(null);
+  const [machineModeOverride, setMachineModeOverride] = useState<
+    boolean | null
+  >(null);
   const [managerWhatsappOverride, setManagerWhatsappOverride] = useState<
     string | null
   >(null);
+
+  // 1-Line AI Workflow Patch Bar
+  const [aiPatchInstruction, setAiPatchInstruction] = useState("");
+  const [isPatchingWorkflow, setIsPatchingWorkflow] = useState(false);
+  const [aiPatchNotice, setAiPatchNotice] = useState<string | null>(null);
+  const [aiPatchError, setAiPatchError] = useState<string | null>(null);
+
+  // Product Library Manager Modal
+  const [showProductLibraryModal, setShowProductLibraryModal] = useState(false);
+  const [productLibrary, setProductLibrary] = useState<IpqcProductRow[]>([]);
+  const [loadingProducts, setLoadingProducts] = useState(false);
+  const [productLibraryError, setProductLibraryError] = useState<string | null>(
+    null,
+  );
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [prodName, setProdName] = useState("");
+  const [prodPartNo, setProdPartNo] = useState("");
+  const [prodClientName, setProdClientName] = useState("");
+  const [prodMaterialGrade, setProdMaterialGrade] = useState("");
+  const [prodStdWeight, setProdStdWeight] = useState("");
+  const [prodWeightTol, setProdWeightTol] = useState("");
+  const [prodCavityNos, setProdCavityNos] = useState("");
+  const [prodMasterRef, setProdMasterRef] = useState("");
+  const [prodMasterPhotoUrl, setProdMasterPhotoUrl] = useState("");
+  const [savingProduct, setSavingProduct] = useState(false);
+  const [uploadingProdPhoto, setUploadingProdPhoto] = useState(false);
+  const [csvImportText, setCsvImportText] = useState("");
+  const [importingCsv, setImportingCsv] = useState(false);
 
   // Editable Design & Logo fields
   const [labelThemeOverride, setLabelThemeOverride] =
@@ -606,7 +648,26 @@ export function StudioClient({
     [isIpqcQr, record.config_json],
   );
   const initialFolder = getQrFolderRaw(record);
-  const initialSchedule = getQrSchedule(record);
+  const initialScheduleConfig = useMemo(
+    () => resolveQrScheduleConfig(record.config_json),
+    [record.config_json],
+  );
+  const initialSchedule = initialScheduleConfig.schedule;
+  const initialCustomIntervalHours =
+    initialScheduleConfig.custom_interval_hours ?? 24;
+  const initialMachineMode = useMemo(() => {
+    if (
+      typeof record.config_json === "object" &&
+      record.config_json !== null &&
+      !Array.isArray(record.config_json)
+    ) {
+      const ipqc = (record.config_json as Record<string, unknown>).ipqc;
+      if (typeof ipqc === "object" && ipqc !== null && !Array.isArray(ipqc)) {
+        return (ipqc as Record<string, unknown>).machine_mode === true;
+      }
+    }
+    return false;
+  }, [record.config_json]);
   const initialManagerWhatsapp = extractManagerWhatsapp(record.config_json);
   const initialThemeConfig = extractLabelThemeFromConfig(record.config_json);
   const initialLogoMode = extractLogoMode(record.config_json);
@@ -632,6 +693,9 @@ export function StudioClient({
     EMPTY_IPQC_FITMENTS;
   const folderValue = folderOverride ?? initialFolder;
   const inspectionSchedule = scheduleOverride ?? initialSchedule;
+  const customIntervalHours =
+    customIntervalHoursOverride ?? initialCustomIntervalHours;
+  const machineMode = machineModeOverride ?? initialMachineMode;
   const managerWhatsapp = managerWhatsappOverride ?? initialManagerWhatsapp;
   const labelTheme = labelThemeOverride ?? initialThemeConfig.labelTheme;
   const themeColor = themeColorOverride ?? initialThemeConfig.themeColor;
@@ -729,6 +793,13 @@ export function StudioClient({
     }
     if (folderValue.trim() !== initialFolder.trim()) return true;
     if (inspectionSchedule !== initialSchedule) return true;
+    if (
+      inspectionSchedule === "custom" &&
+      customIntervalHours !== initialCustomIntervalHours
+    ) {
+      return true;
+    }
+    if (isIpqcQr && machineMode !== initialMachineMode) return true;
     if (managerWhatsapp.trim() !== initialManagerWhatsapp.trim()) return true;
     if (labelTheme !== initialThemeConfig.labelTheme) return true;
     if (themeColor !== initialThemeConfig.themeColor) return true;
@@ -779,6 +850,10 @@ export function StudioClient({
     initialFolder,
     inspectionSchedule,
     initialSchedule,
+    customIntervalHours,
+    initialCustomIntervalHours,
+    machineMode,
+    initialMachineMode,
     managerWhatsapp,
     initialManagerWhatsapp,
     labelTheme,
@@ -1366,8 +1441,15 @@ export function StudioClient({
 
     if (inspectionSchedule !== "none") {
       baseConfig.inspection_schedule = inspectionSchedule;
+      if (inspectionSchedule === "custom") {
+        baseConfig.custom_interval_hours =
+          normalizeCustomIntervalHours(customIntervalHours) ?? 24;
+      } else {
+        delete baseConfig.custom_interval_hours;
+      }
     } else {
       delete baseConfig.inspection_schedule;
+      delete baseConfig.custom_interval_hours;
     }
 
     baseConfig.label_theme = labelTheme;
@@ -1459,6 +1541,16 @@ export function StudioClient({
         baseConfig.ipqc_visual_defects = (
           initialIpqcConfig?.ipqc_visual_defects ?? [...DEFAULT_VISUAL_DEFECTS]
         ) as unknown as Json;
+        const existingIpqcMeta =
+          typeof baseConfig.ipqc === "object" &&
+          baseConfig.ipqc !== null &&
+          !Array.isArray(baseConfig.ipqc)
+            ? (baseConfig.ipqc as Record<string, Json>)
+            : {};
+        baseConfig.ipqc = {
+          ...existingIpqcMeta,
+          machine_mode: machineMode,
+        } as Json;
       }
     }
 
@@ -1710,11 +1802,13 @@ export function StudioClient({
     try {
       if (labelTheme !== "classic") {
         const scheduleLabel =
-          inspectionSchedule !== "none"
-            ? (INSPECTION_SCHEDULE_OPTIONS.find(
-                (o) => o.value === inspectionSchedule,
-              )?.label ?? "")
-            : "";
+          inspectionSchedule === "custom"
+            ? `Every ${normalizeCustomIntervalHours(customIntervalHours) ?? 24}h`
+            : inspectionSchedule !== "none"
+              ? (INSPECTION_SCHEDULE_OPTIONS.find(
+                  (o) => o.value === inspectionSchedule,
+                )?.label ?? "")
+              : "";
         await downloadThemedLabelPng(
           {
             qrUrl: scanUrl,
@@ -1755,11 +1849,13 @@ export function StudioClient({
     try {
       if (labelTheme !== "classic") {
         const scheduleLabel =
-          inspectionSchedule !== "none"
-            ? (INSPECTION_SCHEDULE_OPTIONS.find(
-                (o) => o.value === inspectionSchedule,
-              )?.label ?? "")
-            : "";
+          inspectionSchedule === "custom"
+            ? `Every ${normalizeCustomIntervalHours(customIntervalHours) ?? 24}h`
+            : inspectionSchedule !== "none"
+              ? (INSPECTION_SCHEDULE_OPTIONS.find(
+                  (o) => o.value === inspectionSchedule,
+                )?.label ?? "")
+              : "";
         await downloadThemedLabelSvg(
           {
             qrUrl: scanUrl,
@@ -1869,6 +1965,304 @@ export function StudioClient({
     }
   }
 
+  async function handleAiPatchWorkflow() {
+    const instruction = aiPatchInstruction.trim();
+    if (!instruction) return;
+    if (!isOwner || !supabaseConfigured) {
+      setAiPatchError("Sign in as the QR owner to patch this workflow with AI.");
+      return;
+    }
+
+    setIsPatchingWorkflow(true);
+    setAiPatchError(null);
+    setAiPatchNotice(null);
+
+    try {
+      const res = await fetch("/api/ai/patch-workflow", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ qrId: record.id, instruction }),
+      });
+      const body = (await res.json().catch(() => null)) as {
+        qr?: QrCodeRow;
+        blocks_used?: string[];
+        error?: string;
+      } | null;
+
+      if (!res.ok || !body?.qr) {
+        setAiPatchError(body?.error || "Could not patch workflow.");
+        return;
+      }
+
+      saveLocalQrRecord(body.qr);
+      setSavedRecordOverride(body.qr);
+      setHeaderTitleOverride(null);
+      setSubtitleOverride(null);
+      setCategoryOverride(null);
+      setSummaryOverride(null);
+      setStepsOverride(null);
+      setChecklistOverride(null);
+      setPaperFieldsOverride(null);
+      setIpqcSpecsOverride(null);
+      setIpqcDimensionsOverride(null);
+      setIpqcFitmentsOverride(null);
+      setScheduleOverride(null);
+      setCustomIntervalHoursOverride(null);
+      setMachineModeOverride(null);
+      setAiPatchInstruction("");
+      setAiPatchNotice(
+        `Workflow updated live (${body.blocks_used?.length ?? 0} blocks active).`,
+      );
+      router.refresh();
+    } catch {
+      setAiPatchError("Network error while patching workflow.");
+    } finally {
+      setIsPatchingWorkflow(false);
+    }
+  }
+
+  async function loadProductLibrary() {
+    setLoadingProducts(true);
+    setProductLibraryError(null);
+    try {
+      const res = await fetch("/api/ipqc/products");
+      const body = (await res.json().catch(() => null)) as {
+        products?: IpqcProductRow[];
+        error?: string;
+      } | null;
+      if (!res.ok) {
+        setProductLibraryError(body?.error || "Could not load product library.");
+        return;
+      }
+      setProductLibrary(body?.products ?? []);
+    } catch {
+      setProductLibraryError("Network error while loading product library.");
+    } finally {
+      setLoadingProducts(false);
+    }
+  }
+
+  function resetProductForm() {
+    setEditingProductId(null);
+    setProdName("");
+    setProdPartNo("");
+    setProdClientName("");
+    setProdMaterialGrade("");
+    setProdStdWeight("");
+    setProdWeightTol("");
+    setProdCavityNos("");
+    setProdMasterRef("");
+    setProdMasterPhotoUrl("");
+  }
+
+  function startEditProduct(product: IpqcProductRow) {
+    const specs =
+      typeof product.specs_json === "object" &&
+      product.specs_json !== null &&
+      !Array.isArray(product.specs_json)
+        ? (product.specs_json as Record<string, unknown>)
+        : {};
+    setEditingProductId(product.id);
+    setProdName(product.name);
+    setProdPartNo(product.part_no ?? "");
+    setProdClientName(product.client_name ?? "");
+    setProdMaterialGrade(
+      typeof specs.material_grade === "string" ? specs.material_grade : "",
+    );
+    setProdStdWeight(
+      typeof specs.std_weight_g === "string" ? specs.std_weight_g : "",
+    );
+    setProdWeightTol(
+      typeof specs.weight_tolerance === "string" ? specs.weight_tolerance : "",
+    );
+    setProdCavityNos(
+      typeof specs.cavity_nos === "string" ? specs.cavity_nos : "",
+    );
+    setProdMasterRef(product.master_sample_ref ?? "");
+    setProdMasterPhotoUrl(product.master_sample_photo_url ?? "");
+  }
+
+  async function handleProductMasterSampleUpload(
+    e: ChangeEvent<HTMLInputElement>,
+  ) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!isOwner || !supabaseConfigured) {
+      setProductLibraryError(
+        "Sign in as the QR owner to upload a Master Sample photo.",
+      );
+      return;
+    }
+
+    setUploadingProdPhoto(true);
+    setProductLibraryError(null);
+    try {
+      const prepared = await prepareMasterSampleImage(file);
+      if (!prepared) {
+        setProductLibraryError("Please select a valid JPG, PNG, or WebP image.");
+        return;
+      }
+      const form = new FormData();
+      form.set(
+        "photo",
+        new File([prepared.blob], `master-sample.${prepared.ext}`, {
+          type: prepared.mime,
+        }),
+      );
+      const res = await fetch(
+        `/api/qr/${encodeURIComponent(record.id)}/master-sample`,
+        { method: "POST", body: form },
+      );
+      const body = (await res.json().catch(() => null)) as {
+        masterSamplePhotoUrl?: string;
+        error?: string;
+      } | null;
+      if (!res.ok || !body?.masterSamplePhotoUrl) {
+        setProductLibraryError(
+          body?.error || "Could not upload Master Sample photo.",
+        );
+        return;
+      }
+      setProdMasterPhotoUrl(body.masterSamplePhotoUrl);
+    } catch {
+      setProductLibraryError("Failed to upload Master Sample photo.");
+    } finally {
+      setUploadingProdPhoto(false);
+    }
+  }
+
+  async function handleSaveProduct() {
+    const trimmedName = prodName.trim();
+    if (!trimmedName) {
+      setProductLibraryError("Product name is required.");
+      return;
+    }
+    setSavingProduct(true);
+    setProductLibraryError(null);
+    try {
+      const payload = {
+        name: trimmedName,
+        part_no: prodPartNo.trim() || null,
+        client_name: prodClientName.trim() || null,
+        specs_json: {
+          ...(prodMaterialGrade.trim()
+            ? { material_grade: prodMaterialGrade.trim() }
+            : {}),
+          ...(prodStdWeight.trim()
+            ? { std_weight_g: prodStdWeight.trim() }
+            : {}),
+          ...(prodWeightTol.trim()
+            ? { weight_tolerance: prodWeightTol.trim() }
+            : {}),
+          ...(prodCavityNos.trim()
+            ? { cavity_nos: prodCavityNos.trim() }
+            : {}),
+        },
+        master_sample_ref: prodMasterRef.trim() || null,
+        master_sample_photo_url: prodMasterPhotoUrl.trim() || null,
+      };
+      const url = editingProductId
+        ? `/api/ipqc/products/${encodeURIComponent(editingProductId)}`
+        : "/api/ipqc/products";
+      const res = await fetch(url, {
+        method: editingProductId ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const body = (await res.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+      if (!res.ok) {
+        setProductLibraryError(body?.error || "Could not save product.");
+        return;
+      }
+      resetProductForm();
+      await loadProductLibrary();
+    } catch {
+      setProductLibraryError("Network error while saving product.");
+    } finally {
+      setSavingProduct(false);
+    }
+  }
+
+  async function handleDeleteProduct(id: string) {
+    setProductLibraryError(null);
+    try {
+      const res = await fetch(`/api/ipqc/products/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        setProductLibraryError(body?.error || "Could not delete product.");
+        return;
+      }
+      if (editingProductId === id) {
+        resetProductForm();
+      }
+      await loadProductLibrary();
+    } catch {
+      setProductLibraryError("Network error while deleting product.");
+    }
+  }
+
+  async function handleCsvImportProducts() {
+    const lines = csvImportText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length === 0) return;
+
+    const firstCols = lines[0].toLowerCase().split(",").map((c) => c.trim());
+    const hasHeader =
+      firstCols.includes("name") || firstCols.includes("product_name");
+    const dataLines = hasHeader ? lines.slice(1) : lines;
+    const products = dataLines
+      .map((line) => line.split(",").map((c) => c.trim()))
+      .filter((cols) => cols[0]?.length > 0)
+      .map((cols) => ({
+        name: cols[0],
+        part_no: cols[1] || null,
+        client_name: cols[2] || null,
+        specs_json: {
+          ...(cols[3] ? { material_grade: cols[3] } : {}),
+          ...(cols[4] ? { std_weight_g: cols[4] } : {}),
+          ...(cols[5] ? { weight_tolerance: cols[5] } : {}),
+          ...(cols[6] ? { cavity_nos: cols[6] } : {}),
+        },
+      }));
+
+    if (products.length === 0) {
+      setProductLibraryError("No valid product rows found in CSV.");
+      return;
+    }
+
+    setImportingCsv(true);
+    setProductLibraryError(null);
+    try {
+      const res = await fetch("/api/ipqc/products", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ products }),
+      });
+      const body = (await res.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+      if (!res.ok) {
+        setProductLibraryError(body?.error || "CSV import failed.");
+        return;
+      }
+      setCsvImportText("");
+      await loadProductLibrary();
+    } catch {
+      setProductLibraryError("Network error during CSV import.");
+    } finally {
+      setImportingCsv(false);
+    }
+  }
+
   const presetContainerClasses: Record<StudioLayoutPreset, string> = {
     "a4-poster":
       "w-full max-w-[460px] aspect-[210/297] p-8 justify-between border-slate-300",
@@ -1887,7 +2281,7 @@ export function StudioClient({
   return (
     <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
       {/* Top Studio Bar (hidden on print) */}
-      <div className="no-print mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4 print:hidden">
+      <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4 print:hidden">
         <div className="flex items-center gap-3">
           <Link
             href="/dashboard"
@@ -1918,9 +2312,11 @@ export function StudioClient({
                     }`}
                   >
                     <Clock className="h-3 w-3" />
-                    {INSPECTION_SCHEDULE_OPTIONS.find(
-                      (o) => o.value === inspectionSchedule,
-                    )?.shortLabel ?? inspectionSchedule}
+                    {inspectionSchedule === "custom"
+                      ? `Every ${normalizeCustomIntervalHours(customIntervalHours) ?? 24}h`
+                      : (INSPECTION_SCHEDULE_OPTIONS.find(
+                          (o) => o.value === inspectionSchedule,
+                        )?.shortLabel ?? inspectionSchedule)}
                     {isPaused ? " • Paused" : ""}
                   </span>
                   <button
@@ -1983,6 +2379,52 @@ export function StudioClient({
             <ExternalLink className="h-3.5 w-3.5" />
           </Link>
         </div>
+      </div>
+
+      {/* 1-Line Ask AI to Edit Workflow Bar */}
+      <div className="no-print mb-5 rounded-xl border border-utility-blue/30 bg-utility-blue/[0.03] px-3.5 py-2.5 print:hidden">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleAiPatchWorkflow();
+          }}
+          className="flex flex-col gap-2 sm:flex-row sm:items-center"
+        >
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-utility-blue shrink-0">
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>Ask AI to Edit Workflow</span>
+          </div>
+          <input
+            type="text"
+            value={aiPatchInstruction}
+            onChange={(e) => {
+              setAiPatchInstruction(e.target.value);
+              setAiPatchError(null);
+            }}
+            placeholder='e.g., "Add 4h custom schedule, add Silver Streaks defect, and enable Machine Mode"'
+            className="min-w-0 flex-1 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-ink outline-none focus:border-utility-blue"
+          />
+          <button
+            type="submit"
+            disabled={isPatchingWorkflow || !aiPatchInstruction.trim()}
+            className="inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-utility-blue px-3.5 text-xs font-semibold text-white transition-opacity hover:opacity-95 disabled:opacity-50"
+          >
+            {isPatchingWorkflow ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="h-3.5 w-3.5" />
+            )}
+            {isPatchingWorkflow ? "Patching..." : "Apply Patch"}
+          </button>
+        </form>
+        {aiPatchError ? (
+          <p className="mt-1.5 text-[11px] text-alert-red">{aiPatchError}</p>
+        ) : null}
+        {aiPatchNotice ? (
+          <p className="mt-1.5 text-[11px] font-medium text-action-green">
+            {aiPatchNotice}
+          </p>
+        ) : null}
       </div>
 
       {/* Guest Mode Banner */}
@@ -2257,9 +2699,50 @@ export function StudioClient({
                             IPQC Product Specs &amp; Master Sample
                           </h2>
                         </div>
-                        <span className="rounded border border-utility-blue/30 bg-utility-blue/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-utility-blue">
-                          Injection Moulding IPQC
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowProductLibraryModal(true);
+                              void loadProductLibrary();
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-md border border-utility-blue/35 bg-utility-blue/10 px-2.5 py-1 text-[11px] font-semibold text-utility-blue hover:bg-utility-blue/15"
+                          >
+                            <ClipboardList className="h-3.5 w-3.5" />
+                            Product Library
+                          </button>
+                          <span className="rounded border border-utility-blue/30 bg-utility-blue/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-utility-blue">
+                            Injection Moulding IPQC
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-canvas px-3 py-2.5">
+                        <div>
+                          <p className="text-xs font-semibold text-ink">
+                            Machine Mode (Allow Product Switching on Scan)
+                          </p>
+                          <p className="text-[11px] text-ink-muted">
+                            Keep one QR sticker on the machine and let operators
+                            switch parts from your Product Library on scan.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={machineMode}
+                          onClick={() => {
+                            setMachineModeOverride(!machineMode);
+                            clearSaveNotices();
+                          }}
+                          className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                            machineMode
+                              ? "border-action-green/40 bg-action-green/10 text-action-green"
+                              : "border-border bg-surface text-ink-muted hover:text-ink"
+                          }`}
+                        >
+                          {machineMode ? "Enabled" : "Disabled"}
+                        </button>
                       </div>
 
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -3355,6 +3838,40 @@ export function StudioClient({
                       </option>
                     ))}
                   </select>
+                  {inspectionSchedule === "custom" ? (
+                    <div className="mt-2 flex items-center gap-2">
+                      <label
+                        htmlFor="studio-custom-interval-hours"
+                        className="text-[11px] font-medium text-ink-muted whitespace-nowrap"
+                      >
+                        Every (hours):
+                      </label>
+                      <input
+                        id="studio-custom-interval-hours"
+                        type="number"
+                        min={MIN_CUSTOM_INTERVAL_HOURS}
+                        max={MAX_CUSTOM_INTERVAL_HOURS}
+                        value={customIntervalHours}
+                        onChange={(e) => {
+                          const parsed = Number(e.target.value);
+                          if (Number.isFinite(parsed)) {
+                            setCustomIntervalHoursOverride(
+                              Math.min(
+                                MAX_CUSTOM_INTERVAL_HOURS,
+                                Math.max(
+                                  MIN_CUSTOM_INTERVAL_HOURS,
+                                  Math.round(parsed),
+                                ),
+                              ),
+                            );
+                          }
+                          clearSaveNotices();
+                        }}
+                        className="w-24 rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                      />
+                      <span className="text-[11px] text-ink-muted">1–720h</span>
+                    </div>
+                  ) : null}
                   <p className="mt-1 text-[11px] text-ink-muted">
                     Overdue assets highlight automatically on the Dashboard and{" "}
                     <code className="font-mono">/q/{record.short_code}</code>.
@@ -3654,11 +4171,13 @@ export function StudioClient({
                 folder={activeFolderLabel}
                 shortCode={record.short_code}
                 scheduleLabel={
-                  inspectionSchedule !== "none"
-                    ? (INSPECTION_SCHEDULE_OPTIONS.find(
-                        (o) => o.value === inspectionSchedule,
-                      )?.label ?? "")
-                    : ""
+                  inspectionSchedule === "custom"
+                    ? `Every ${normalizeCustomIntervalHours(customIntervalHours) ?? 24}h`
+                    : inspectionSchedule !== "none"
+                      ? (INSPECTION_SCHEDULE_OPTIONS.find(
+                          (o) => o.value === inspectionSchedule,
+                        )?.label ?? "")
+                      : ""
                 }
               />
             </div>
@@ -3723,6 +4242,249 @@ export function StudioClient({
           )}
         </section>
       </div>
+
+      {/* Product Library Manager Modal */}
+      {showProductLibraryModal ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="IPQC Product Library Manager"
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 print:hidden"
+        >
+          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-border bg-surface p-5 shadow-xl space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div>
+                <h2 className="text-base font-semibold text-ink">
+                  IPQC Product Library
+                </h2>
+                <p className="text-xs text-ink-muted">
+                  Manage shared parts, specs, CSV bulk imports, and Master Sample photos.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowProductLibraryModal(false)}
+                className="rounded-lg border border-border p-1.5 text-ink-muted hover:text-ink"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {productLibraryError ? (
+              <div className="rounded-lg border border-alert-red/30 bg-alert-red/5 px-3 py-2 text-xs text-alert-red">
+                {productLibraryError}
+              </div>
+            ) : null}
+
+            {/* Add / Edit Product Form */}
+            <div className="rounded-xl border border-border bg-canvas p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wide text-ink">
+                  {editingProductId ? "Edit Product" : "Add Product"}
+                </span>
+                {editingProductId ? (
+                  <button
+                    type="button"
+                    onClick={resetProductForm}
+                    className="text-xs text-utility-blue hover:underline"
+                  >
+                    Cancel edit
+                  </button>
+                ) : null}
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <input
+                  type="text"
+                  value={prodName}
+                  onChange={(e) => setProdName(e.target.value)}
+                  placeholder="Product Name *"
+                  className="rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-utility-blue"
+                />
+                <input
+                  type="text"
+                  value={prodPartNo}
+                  onChange={(e) => setProdPartNo(e.target.value)}
+                  placeholder="Part No."
+                  className="rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                />
+                <input
+                  type="text"
+                  value={prodClientName}
+                  onChange={(e) => setProdClientName(e.target.value)}
+                  placeholder="Client / Buyer Name"
+                  className="rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-utility-blue"
+                />
+                <input
+                  type="text"
+                  value={prodMaterialGrade}
+                  onChange={(e) => setProdMaterialGrade(e.target.value)}
+                  placeholder="Material Grade (e.g., PP Homo)"
+                  className="rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-utility-blue"
+                />
+                <input
+                  type="text"
+                  value={prodStdWeight}
+                  onChange={(e) => setProdStdWeight(e.target.value)}
+                  placeholder="Std Weight (g)"
+                  className="rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                />
+                <input
+                  type="text"
+                  value={prodWeightTol}
+                  onChange={(e) => setProdWeightTol(e.target.value)}
+                  placeholder="Weight Tol (e.g., ±0.5g)"
+                  className="rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                />
+                <input
+                  type="text"
+                  value={prodCavityNos}
+                  onChange={(e) => setProdCavityNos(e.target.value)}
+                  placeholder="Cavity Nos (e.g., 1-4)"
+                  className="rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                />
+                <input
+                  type="text"
+                  value={prodMasterRef}
+                  onChange={(e) => setProdMasterRef(e.target.value)}
+                  placeholder="Master Sample Ref (e.g., GS-01)"
+                  className="rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                />
+                <div className="flex items-center gap-2">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-ink hover:border-utility-blue">
+                    {uploadingProdPhoto ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <ImagePlus className="h-3.5 w-3.5 text-utility-blue" />
+                    )}
+                    <span>
+                      {prodMasterPhotoUrl ? "Replace Photo" : "Master Photo"}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={handleProductMasterSampleUpload}
+                    />
+                  </label>
+                  {prodMasterPhotoUrl ? (
+                    <span className="truncate font-mono text-[10px] text-action-green">
+                      Photo ready
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={savingProduct}
+                  onClick={() => void handleSaveProduct()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-action-green px-3.5 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  {savingProduct ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="h-3.5 w-3.5" />
+                  )}
+                  {editingProductId ? "Update Product" : "Add Product"}
+                </button>
+              </div>
+            </div>
+
+            {/* CSV Bulk Import */}
+            <div className="rounded-xl border border-border bg-canvas p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wide text-ink">
+                  CSV Bulk Import
+                </span>
+                <span className="font-mono text-[10px] text-ink-muted">
+                  name,part_no,client_name,material_grade,std_weight_g,weight_tolerance,cavity_nos
+                </span>
+              </div>
+              <textarea
+                rows={2}
+                value={csvImportText}
+                onChange={(e) => setCsvImportText(e.target.value)}
+                placeholder="Cap 30mm,CAP-30,Apex Beverages,PP Homo,3.2,±0.1g,1-8"
+                className="w-full rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+              />
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={importingCsv || !csvImportText.trim()}
+                  onClick={() => void handleCsvImportProducts()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-utility-blue/40 bg-utility-blue/10 px-3 py-1.5 text-xs font-semibold text-utility-blue disabled:opacity-50"
+                >
+                  {importingCsv ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="h-3.5 w-3.5" />
+                  )}
+                  Import CSV Rows
+                </button>
+              </div>
+            </div>
+
+            {/* Existing Products List */}
+            <div className="space-y-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                Saved Products ({productLibrary.length})
+              </h3>
+              {loadingProducts ? (
+                <div className="flex items-center gap-2 py-4 text-xs text-ink-muted">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Loading product library...
+                </div>
+              ) : productLibrary.length === 0 ? (
+                <p className="py-3 text-xs text-ink-muted">
+                  No products saved yet. Add one above or import via CSV.
+                </p>
+              ) : (
+                <div className="divide-y divide-border rounded-xl border border-border">
+                  {productLibrary.map((prod) => (
+                    <div
+                      key={prod.id}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-ink">
+                          {prod.name}{" "}
+                          {prod.part_no ? (
+                            <span className="font-mono text-[11px] text-ink-muted">
+                              ({prod.part_no})
+                            </span>
+                          ) : null}
+                        </p>
+                        <p className="text-[11px] text-ink-muted">
+                          {prod.client_name ? `Client: ${prod.client_name} · ` : ""}
+                          {prod.master_sample_ref
+                            ? `Ref: ${prod.master_sample_ref}`
+                            : "No Master Ref"}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => startEditProduct(prod)}
+                          className="rounded border border-border px-2 py-1 text-[11px] font-medium text-ink hover:bg-canvas-muted"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteProduct(prod.id)}
+                          className="rounded border border-alert-red/30 px-2 py-1 text-[11px] font-medium text-alert-red hover:bg-alert-red/10"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </main>
   );
 }

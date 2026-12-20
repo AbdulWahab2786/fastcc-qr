@@ -36,6 +36,35 @@ export type WebhookEndpointRow =
 export type WebhookDeliveryRow =
   Database["public"]["Tables"]["webhook_deliveries"]["Row"];
 
+export type IpqcProductRow =
+  Database["public"]["Tables"]["ipqc_products"]["Row"];
+export type IpqcProductInsert =
+  Database["public"]["Tables"]["ipqc_products"]["Insert"];
+export type IpqcProductUpdate =
+  Database["public"]["Tables"]["ipqc_products"]["Update"];
+
+export type WorkspaceOpsMemoryRow =
+  Database["public"]["Tables"]["workspace_ops_memory"]["Row"];
+export type WorkspaceOpsMemoryInsert =
+  Database["public"]["Tables"]["workspace_ops_memory"]["Insert"];
+export type WorkspaceOpsMemoryUpdate =
+  Database["public"]["Tables"]["workspace_ops_memory"]["Update"];
+
+export interface QrConfigIpqcMeta {
+  machine_mode?: boolean;
+  active_product_id?: string | null;
+}
+
+export interface QrConfigJsonMeta {
+  folder?: string;
+  inspection_schedule?: string;
+  custom_interval_hours?: number;
+  production_paused?: boolean;
+  qc_mode?: string;
+  ipqc?: QrConfigIpqcMeta;
+  [key: string]: unknown;
+}
+
 export type { PlanTier };
 
 export interface StepResult {

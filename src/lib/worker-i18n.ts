@@ -120,8 +120,11 @@ export interface WorkerStrings {
   verifiedStaffBadge: string;
   duplicatePhotoWarning: string;
 
-  // IPQC 2-Hourly Inspection
+  // IPQC Inspection
   ipqcBadge: string;
+  ipqcActiveProduct: string;
+  ipqcSwitchProduct: string;
+  ipqcCustomProduct: string;
   ipqcProductMaster: string;
   ipqcProductionDetails: string;
   ipqcBatchLotNo: string;
@@ -249,7 +252,10 @@ const DICTIONARY: Record<WorkerLang, WorkerStrings> = {
     duplicatePhotoWarning:
       "Duplicate photo detected and flagged for manager review.",
 
-    ipqcBadge: "2-Hourly IPQC",
+    ipqcBadge: "IPQC Inspection",
+    ipqcActiveProduct: "Active Product",
+    ipqcSwitchProduct: "Switch Product",
+    ipqcCustomProduct: "Custom Product",
     ipqcProductMaster: "Product Master Specs",
     ipqcProductionDetails: "Production Details",
     ipqcBatchLotNo: "Batch / Lot No.",
@@ -376,7 +382,10 @@ const DICTIONARY: Record<WorkerLang, WorkerStrings> = {
     duplicatePhotoWarning:
       "डुप्लिकेट फ़ोटो की पहचान हुई और प्रबंधक समीक्षा के लिए चिह्नित किया गया।",
 
-    ipqcBadge: "2-घंटे IPQC जाँच",
+    ipqcBadge: "IPQC जाँच",
+    ipqcActiveProduct: "सक्रिय प्रोडक्ट",
+    ipqcSwitchProduct: "प्रोडक्ट बदलें",
+    ipqcCustomProduct: "कस्टम प्रोडक्ट",
     ipqcProductMaster: "प्रोडक्ट मास्टर विवरण",
     ipqcProductionDetails: "प्रोडक्शन विवरण",
     ipqcBatchLotNo: "बैच / लॉट नंबर",
@@ -503,7 +512,10 @@ const DICTIONARY: Record<WorkerLang, WorkerStrings> = {
     duplicatePhotoWarning:
       "నకిలీ ఫోటో గుర్తించబడింది మరియు మేనేజర్ సమీక్షకు ఫ్లాగ్ చేయబడింది.",
 
-    ipqcBadge: "2-గంటల IPQC",
+    ipqcBadge: "IPQC తనిఖీ",
+    ipqcActiveProduct: "ప్రస్తుత ప్రొడక్ట్",
+    ipqcSwitchProduct: "ప్రొడక్ట్ మార్చండి",
+    ipqcCustomProduct: "కస్టమ్ ప్రొడక్ట్",
     ipqcProductMaster: "ప్రొడక్ట్ మాస్టర్ వివరాలు",
     ipqcProductionDetails: "ప్రొడక్షన్ వివరాలు",
     ipqcBatchLotNo: "బ్యాచ్ / లాట్ నం.",
@@ -630,7 +642,10 @@ const DICTIONARY: Record<WorkerLang, WorkerStrings> = {
     duplicatePhotoWarning:
       "डुप्लिकेट फोटो आढळला आणि व्यवस्थापक तपासणीसाठी चिन्हांकित केला.",
 
-    ipqcBadge: "2-तासांची IPQC",
+    ipqcBadge: "IPQC तपासणी",
+    ipqcActiveProduct: "सक्रिय उत्पादन",
+    ipqcSwitchProduct: "उत्पादन बदला",
+    ipqcCustomProduct: "कस्टम उत्पादन",
     ipqcProductMaster: "उत्पादन मास्टर तपशील",
     ipqcProductionDetails: "उत्पादन तपशील",
     ipqcBatchLotNo: "बॅच / लॉट क्र.",
@@ -757,7 +772,10 @@ const DICTIONARY: Record<WorkerLang, WorkerStrings> = {
     duplicatePhotoWarning:
       "நகல் புகைப்படம் கண்டறியப்பட்டு மேலாளர் மதிப்பாய்வுக்குக் குறிக்கப்பட்டது.",
 
-    ipqcBadge: "2-மணிநேர IPQC",
+    ipqcBadge: "IPQC ஆய்வு",
+    ipqcActiveProduct: "தற்போதைய தயாரிப்பு",
+    ipqcSwitchProduct: "தயாரிப்பை மாற்று",
+    ipqcCustomProduct: "தனிப்பயன் தயாரிப்பு",
     ipqcProductMaster: "தயாரிப்பு மாஸ்டர் விவரங்கள்",
     ipqcProductionDetails: "உற்பத்தி விவரங்கள்",
     ipqcBatchLotNo: "பேட்ச் / லாட் எண்",

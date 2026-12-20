@@ -1,4 +1,7 @@
-import type { InspectionSchedule } from "@/lib/inspection-schedule";
+import {
+  normalizeCustomIntervalHours,
+  type InspectionSchedule,
+} from "@/lib/inspection-schedule";
 import type { IpqcConfig } from "@/lib/ipqc-schema";
 import type {
   QrDotStyle,
@@ -265,6 +268,7 @@ export function buildSopConfigJson(params: {
   managerWhatsapp?: string;
   folder?: string;
   inspectionSchedule?: InspectionSchedule;
+  customIntervalHours?: number;
   labelTheme?: QrLabelThemeId;
   themeColor?: QrThemeColorId;
   dotStyle?: QrDotStyle;
@@ -294,6 +298,14 @@ export function buildSopConfigJson(params: {
 
   if (params.inspectionSchedule && params.inspectionSchedule !== "none") {
     payload.inspection_schedule = params.inspectionSchedule;
+    if (params.inspectionSchedule === "custom") {
+      const normalizedHours = normalizeCustomIntervalHours(
+        params.customIntervalHours,
+      );
+      if (normalizedHours !== undefined) {
+        payload.custom_interval_hours = normalizedHours;
+      }
+    }
   }
 
   if (params.labelTheme) {

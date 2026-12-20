@@ -183,6 +183,83 @@ function statusLabel(status: IpqcCheckStatus): string {
   return "N/A";
 }
 
+function resolveSnapshotSpecs(
+  qr: QrCodeRow,
+  log: InspectionLogRow | null,
+): {
+  specs: IpqcProductSpecs;
+  hasSnapshot: boolean;
+} {
+  const configSpecs = extractIpqcConfig(qr.config_json).ipqc_specs;
+  if (!log) {
+    return { specs: configSpecs, hasSnapshot: false };
+  }
+
+  const rawPayload = log.ipqc_payload;
+  const payloadObj =
+    typeof rawPayload === "object" && rawPayload !== null && !Array.isArray(rawPayload)
+      ? (rawPayload as Record<string, unknown>)
+      : null;
+  const rawSnapshot =
+    payloadObj &&
+    typeof payloadObj.product_snapshot === "object" &&
+    payloadObj.product_snapshot !== null &&
+    !Array.isArray(payloadObj.product_snapshot)
+      ? (payloadObj.product_snapshot as Record<string, unknown>)
+      : null;
+
+  if (rawSnapshot) {
+    const mode = rawSnapshot.mode;
+    const rawSnapSpecs =
+      typeof rawSnapshot.ipqc_specs === "object" &&
+      rawSnapshot.ipqc_specs !== null &&
+      !Array.isArray(rawSnapshot.ipqc_specs)
+        ? rawSnapshot.ipqc_specs
+        : null;
+
+    if (rawSnapSpecs) {
+      const parsed = extractIpqcConfig({ ipqc_specs: rawSnapSpecs as never }).ipqc_specs;
+      const specs: IpqcProductSpecs = {
+        ...parsed,
+        company_name: parsed.company_name.trim() || configSpecs.company_name,
+        ...(mode === "custom"
+          ? { master_sample_photo_url: "", master_sample_ref: "" }
+          : {}),
+      };
+      return { specs, hasSnapshot: true };
+    }
+
+    const snapName =
+      typeof rawSnapshot.product_name === "string" && rawSnapshot.product_name.trim()
+        ? rawSnapshot.product_name.trim()
+        : log.product_name?.trim() || "";
+    if (snapName) {
+      return {
+        specs: {
+          ...configSpecs,
+          product_name_part_no: snapName,
+          ...(mode === "custom"
+            ? { master_sample_photo_url: "", master_sample_ref: "" }
+            : {}),
+        },
+        hasSnapshot: true,
+      };
+    }
+  }
+
+  if (log.product_name?.trim()) {
+    return {
+      specs: {
+        ...configSpecs,
+        product_name_part_no: log.product_name.trim(),
+      },
+      hasSnapshot: false,
+    };
+  }
+
+  return { specs: configSpecs, hasSnapshot: false };
+}
+
 /**
  * Builds a buyer-safe IPQC view that strictly redacts internal corrective remarks,
  * held quantities, internal worker notes, and duplicate-photo audit warnings.
@@ -191,9 +268,9 @@ export function buildCustomerSafeIpqcView(
   qr: QrCodeRow,
   log: InspectionLogRow,
 ): CustomerSafeIpqcView {
-  const config = extractIpqcConfig(qr.config_json);
+  const { specs, hasSnapshot } = resolveSnapshotSpecs(qr, log);
   const payload = sanitizeIpqcPayload(log.ipqc_payload);
-  const companyName = config.ipqc_specs.company_name.trim() || qr.title;
+  const companyName = specs.company_name.trim() || qr.title;
 
   return {
     companyName,
@@ -201,7 +278,7 @@ export function buildCustomerSafeIpqcView(
     batchLotNo: log.batch_lot_no?.trim() || "-",
     disposition: resolveLogDisposition(log),
     inspectedAt: payload.production.date_time || log.created_at,
-    specs: config.ipqc_specs,
+    specs,
     production: payload.production,
     summary: payload.summary,
     visualDefects: payload.visual_defects.map((d) => ({
@@ -215,12 +292,12 @@ export function buildCustomerSafeIpqcView(
       acceptance_criteria: f.acceptance_criteria,
       status: f.status,
     })),
-    masterSamplePhotoUrl:
-      payload.photo_meta.master_sample_photo_url ||
-      config.ipqc_specs.master_sample_photo_url,
-    masterSampleRef:
-      payload.photo_meta.master_sample_ref ||
-      config.ipqc_specs.master_sample_ref,
+    masterSamplePhotoUrl: hasSnapshot
+      ? payload.photo_meta.master_sample_photo_url || specs.master_sample_photo_url
+      : payload.photo_meta.master_sample_photo_url || specs.master_sample_photo_url,
+    masterSampleRef: hasSnapshot
+      ? payload.photo_meta.master_sample_ref || specs.master_sample_ref
+      : payload.photo_meta.master_sample_ref || specs.master_sample_ref,
     actualPhotoUrl: inspectionLink(log),
     actualPhotoLocation: payload.photo_meta.actual_photo_location,
     checkedByName:
@@ -233,7 +310,7 @@ export function buildCustomerSafeIpqcView(
 }
 
 /**
- * Aggregates multiple 2-hourly IPQC logs for a single Batch / Lot No.
+ * Aggregates multiple IPQC logs for a single Batch / Lot No.
  * in chronological order with zero-division-safe combined rejection metrics.
  */
 export function aggregateBatchIpqcLogs(
@@ -599,8 +676,7 @@ export async function exportInternalIpqcPdf(
   plan: PlanTier,
 ): Promise<jsPDF> {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-  const config = extractIpqcConfig(qr.config_json);
-  const specs = config.ipqc_specs;
+  const { specs } = resolveSnapshotSpecs(qr, log);
   const payload = sanitizeIpqcPayload(log.ipqc_payload);
   const companyName = specs.company_name.trim() || qr.title;
   const reportNo = log.report_no?.trim() || "IPQC-PENDING";
@@ -1476,7 +1552,7 @@ export async function exportCustomerIpqcPdf(
 }
 
 /**
- * Consolidated Batch / Lot IPQC PDF combining all 2-hourly checks for a single Batch/Lot No.
+ * Consolidated Batch / Lot IPQC PDF combining all checks for a single Batch/Lot No.
  * Respects `mode === 'internal' | 'customer'` redaction and plan watermark rules.
  */
 export async function exportBatchIpqcPdf(
@@ -1486,13 +1562,12 @@ export async function exportBatchIpqcPdf(
   plan: PlanTier,
 ): Promise<jsPDF> {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-  const config = extractIpqcConfig(qr.config_json);
-  const specs = config.ipqc_specs;
-  const companyName = specs.company_name.trim() || qr.title;
   const agg = aggregateBatchIpqcLogs(logsForBatch);
+  const latestRun = agg.runs.length > 0 ? agg.runs[agg.runs.length - 1] : null;
+  const { specs } = resolveSnapshotSpecs(qr, latestRun?.log ?? null);
+  const companyName = specs.company_name.trim() || qr.title;
   const badge = getDispositionBadgeStyle(agg.latestDisposition);
 
-  const latestRun = agg.runs.length > 0 ? agg.runs[agg.runs.length - 1] : null;
   const masterUrl =
     latestRun?.payload.photo_meta.master_sample_photo_url ||
     specs.master_sample_photo_url;
@@ -1538,7 +1613,7 @@ export async function exportBatchIpqcPdf(
   y += 2;
   const kpiW = (CONTENT_W - 8) / 5;
   const kpiList: Array<[string, string]> = [
-    ["2-Hr Checks", String(agg.totalChecks)],
+    ["Total Checks", String(agg.totalChecks)],
     ["Inspected Pcs", String(agg.totalInspectedPcs)],
     ["Accepted Pcs", String(agg.totalAcceptedPcs)],
     ["Rejected Pcs", String(agg.totalRejectedPcs)],
@@ -1568,8 +1643,8 @@ export async function exportBatchIpqcPdf(
     y += 5;
   }
 
-  // Chronological 2-hourly runs table
-  y = drawSectionHeading(doc, "2. Chronological 2-Hourly Inspection Runs", y);
+  // Chronological runs table
+  y = drawSectionHeading(doc, "2. Chronological Inspection Runs", y);
   const runCols = [20, 34, 17, 17, 17, 16, 21, 22, CONTENT_W - 164];
   doc.setFillColor(241, 245, 249);
   doc.setDrawColor(203, 213, 225);

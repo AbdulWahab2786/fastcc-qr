@@ -138,7 +138,13 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
         folder: { type: "string", maxLength: 80 },
         inspection_schedule: {
           type: "string",
-          enum: ["none", "every_2h", "daily", "weekly", "monthly"],
+          enum: ["none", "daily", "weekly", "monthly", "custom"],
+        },
+        custom_interval_hours: {
+          type: "integer",
+          minimum: 1,
+          maximum: 720,
+          description: "Custom inspection interval in hours (1..720) when inspection_schedule is 'custom'.",
         },
         manager_whatsapp: { type: "string", maxLength: 32 },
         steps: {

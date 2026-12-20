@@ -74,6 +74,7 @@ function makeSampleLog(
     verified_pin_version: null,
     step_results: {},
     report_no: overrides.report_no ?? "IPQC-20261220-A1B2",
+    product_name: overrides.product_name ?? null,
     batch_lot_no: overrides.batch_lot_no ?? "LOT-2026-099",
     disposition: overrides.disposition ?? "hold",
     ipqc_payload: {

@@ -63,6 +63,9 @@ import {
 import { getSeoTemplateBySlug } from "@/data/seo-templates";
 import {
   INSPECTION_SCHEDULE_OPTIONS,
+  MAX_CUSTOM_INTERVAL_HOURS,
+  MIN_CUSTOM_INTERVAL_HOURS,
+  normalizeCustomIntervalHours,
   normalizeInspectionSchedule,
   type InspectionSchedule,
 } from "@/lib/inspection-schedule";
@@ -119,6 +122,25 @@ import type { Json, PlanTier } from "@/types/database";
 
 type WorkbenchTab = "agent" | "video" | "paper" | "url" | "text";
 
+type WorkflowAgentStage =
+  | "idle"
+  | "understanding"
+  | "composing"
+  | "verifying"
+  | "live";
+
+const WORKFLOW_BLOCK_LABELS: Record<string, string> = {
+  sop_steps: "SOP Steps",
+  simple_checklist: "Checklist",
+  defect_counter_matrix: "Defect Matrix",
+  measurement_grid: "Measurement Grid",
+  auto_kpi_and_chart: "Auto KPI & Chart",
+  photo_proof: "Photo Proof",
+  multi_product_switcher: "Multi-Product Switcher",
+  approval_and_reports: "Approval & Reports",
+  custom_schedule: "Custom Schedule",
+};
+
 const AI_LANGUAGES = ["English", "Hindi", "Hinglish", "Telugu", "Tamil"] as const;
 type AiLanguage = (typeof AI_LANGUAGES)[number];
 
@@ -173,6 +195,14 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
   const [agentSopAttachment, setAgentSopAttachment] =
     useState<ImportedSopAttachment | null>(null);
   const [agentVoiceError, setAgentVoiceError] = useState<string | null>(null);
+  const [wfPrompt, setWfPrompt] = useState("");
+  const [wfFile, setWfFile] = useState<File | null>(null);
+  const [wfStage, setWfStage] = useState<WorkflowAgentStage>("idle");
+  const [wfBlocksUsed, setWfBlocksUsed] = useState<string[]>([]);
+  const [wfCreatedProductsCount, setWfCreatedProductsCount] = useState(0);
+  const [wfMemoryApplied, setWfMemoryApplied] = useState(false);
+  const [wfResultQrId, setWfResultQrId] = useState<string | null>(null);
+  const [wfError, setWfError] = useState<string | null>(null);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(
     () => initialTemplate?.id ?? null,
   );
@@ -237,6 +267,7 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
     useState<InspectionSchedule>(() =>
       initialSeoTemplate ? initialSeoTemplate.frequency : "none",
     );
+  const [customIntervalHours, setCustomIntervalHours] = useState<number>(24);
   const [remoteFolders, setRemoteFolders] = useState<string[]>([]);
   const [createdFolders, setCreatedFolders] = useState<string[]>([]);
 
@@ -425,6 +456,8 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
         target: normalizedUrlTarget,
         folder: siteFolder.trim(),
         schedule: inspectionSchedule,
+        customIntervalHours:
+          inspectionSchedule === "custom" ? customIntervalHours : null,
       });
     }
     return JSON.stringify({
@@ -436,6 +469,8 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
       checklist: checklistItems,
       folder: siteFolder.trim(),
       schedule: inspectionSchedule,
+      customIntervalHours:
+        inspectionSchedule === "custom" ? customIntervalHours : null,
       whatsapp: managerWhatsapp.trim(),
       ...(qcMode === "ipqc" ? { qcMode, ipqcSpecs } : {}),
     });
@@ -450,6 +485,7 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
     checklistItems,
     siteFolder,
     inspectionSchedule,
+    customIntervalHours,
     managerWhatsapp,
     qcMode,
     ipqcSpecs,
@@ -492,11 +528,13 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
           : "Scan for SOP & Logs";
 
   const liveScheduleLabel =
-    inspectionSchedule !== "none"
-      ? (INSPECTION_SCHEDULE_OPTIONS.find(
-          (option) => option.value === inspectionSchedule,
-        )?.label ?? "")
-      : "";
+    inspectionSchedule === "custom"
+      ? `Every ${normalizeCustomIntervalHours(customIntervalHours) ?? 24}h`
+      : inspectionSchedule !== "none"
+        ? (INSPECTION_SCHEDULE_OPTIONS.find(
+            (option) => option.value === inspectionSchedule,
+          )?.label ?? "")
+        : "";
 
   const showFooterWatermark = isAiTab
     ? (aiPreview?.showWatermark ?? (!isAuthenticated || !isPaidPlan(userPlan)))
@@ -534,7 +572,15 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
           ...(nextDotStyle !== "square" ? { dot_style: nextDotStyle } : {}),
           ...(normalizedFolder ? { folder: normalizedFolder } : {}),
           ...(inspectionSchedule !== "none"
-            ? { inspection_schedule: inspectionSchedule }
+            ? {
+                inspection_schedule: inspectionSchedule,
+                ...(inspectionSchedule === "custom"
+                  ? {
+                      custom_interval_hours:
+                        normalizeCustomIntervalHours(customIntervalHours) ?? 24,
+                    }
+                  : {}),
+              }
             : {}),
         } as Json)
       : buildSopConfigJson({
@@ -543,6 +589,7 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
           managerWhatsapp: trimmedWhatsapp,
           folder: normalizedFolder,
           inspectionSchedule,
+          customIntervalHours,
           labelTheme: nextTheme,
           themeColor: nextColor,
           dotStyle: nextDotStyle,
@@ -616,6 +663,10 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
       }
       if (inspectionSchedule !== "none") {
         urlConfigObj.inspection_schedule = inspectionSchedule;
+        if (inspectionSchedule === "custom") {
+          urlConfigObj.custom_interval_hours =
+            normalizeCustomIntervalHours(customIntervalHours) ?? 24;
+        }
       }
 
       const activeIpqcConfig: IpqcConfig | null =
@@ -637,6 +688,7 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
             managerWhatsapp: trimmedWhatsapp,
             folder: normalizedFolder,
             inspectionSchedule,
+            customIntervalHours,
             labelTheme,
             themeColor,
             dotStyle,
@@ -857,7 +909,8 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
     setSopSummary(IPQC_PRESET_DESCRIPTION);
     setTextBody(formatTemplateStepsText(IPQC_PRESET_STEPS));
     setChecklistItems(IPQC_PRESET_CHECKLIST.map((item) => ({ ...item })));
-    setInspectionSchedule("every_2h");
+    setInspectionSchedule("custom");
+    setCustomIntervalHours(2);
     setIpqcSpecs({ ...DEFAULT_IPQC_PRODUCT_SPECS });
     setSavedQr(null);
     setQrUpgradeMessage(null);
@@ -987,6 +1040,12 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
     }
     if (inspectionSchedule !== "none") {
       formData.append("inspection_schedule", inspectionSchedule);
+      if (inspectionSchedule === "custom") {
+        formData.append(
+          "custom_interval_hours",
+          String(normalizeCustomIntervalHours(customIntervalHours) ?? 24),
+        );
+      }
     }
 
     setIsAiProcessing(true);
@@ -1063,7 +1122,16 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
             ...(trimmedWhatsapp ? { manager_whatsapp: trimmedWhatsapp } : {}),
             ...(normalizedFolder ? { folder: normalizedFolder } : {}),
             ...(inspectionSchedule !== "none"
-              ? { inspection_schedule: inspectionSchedule }
+              ? {
+                  inspection_schedule: inspectionSchedule,
+                  ...(inspectionSchedule === "custom"
+                    ? {
+                        custom_interval_hours:
+                          normalizeCustomIntervalHours(customIntervalHours) ??
+                          24,
+                      }
+                    : {}),
+                }
               : {}),
           } as unknown as Json,
           show_watermark: Boolean(videoResult.show_watermark ?? true),
@@ -1128,7 +1196,16 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
             ...(trimmedWhatsapp ? { manager_whatsapp: trimmedWhatsapp } : {}),
             ...(normalizedFolder ? { folder: normalizedFolder } : {}),
             ...(inspectionSchedule !== "none"
-              ? { inspection_schedule: inspectionSchedule }
+              ? {
+                  inspection_schedule: inspectionSchedule,
+                  ...(inspectionSchedule === "custom"
+                    ? {
+                        custom_interval_hours:
+                          normalizeCustomIntervalHours(customIntervalHours) ??
+                          24,
+                      }
+                    : {}),
+                }
               : {}),
           } as unknown as Json,
           show_watermark: Boolean(paperResult.show_watermark ?? true),
@@ -1167,6 +1244,144 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
       );
     } finally {
       setIsAiProcessing(false);
+    }
+  }
+
+  async function handleWorkflowAgentSubmit() {
+    const trimmedPrompt = wfPrompt.trim();
+    if (!trimmedPrompt && !wfFile) {
+      setWfError("Describe the workflow you need or upload an image/PDF/checklist.");
+      return;
+    }
+
+    setWfError(null);
+    setAiAuthRequired(false);
+    setAiUpgradeMessage(null);
+    setWfBlocksUsed([]);
+    setWfCreatedProductsCount(0);
+    setWfMemoryApplied(false);
+    setWfResultQrId(null);
+    setWfStage("understanding");
+
+    const t1 = window.setTimeout(() => {
+      setWfStage((prev) => (prev === "understanding" ? "composing" : prev));
+    }, 1200);
+    const t2 = window.setTimeout(() => {
+      setWfStage((prev) =>
+        prev === "understanding" || prev === "composing" ? "verifying" : prev,
+      );
+    }, 3000);
+
+    try {
+      const formData = new FormData();
+      if (trimmedPrompt) {
+        formData.append("prompt", trimmedPrompt);
+      }
+      if (wfFile) {
+        formData.append("file", wfFile);
+      }
+      formData.append("languages", JSON.stringify([aiLanguage]));
+      formData.append("create_products", "true");
+
+      const response = await fetch("/api/ai/workflow-agent", {
+        method: "POST",
+        body: formData,
+      });
+
+      const body = (await response.json()) as {
+        qr?: {
+          id: string;
+          short_code: string;
+          title: string;
+          description: string | null;
+          category: string;
+          type: string;
+          config_json: Json;
+          show_watermark: boolean;
+          isLocalFallback?: boolean;
+          notice?: string;
+        };
+        blocks_used?: string[];
+        agent_trace?: {
+          memory_applied?: boolean;
+        };
+        created_products?: Array<Record<string, unknown>>;
+        error?: string;
+      };
+
+      if (response.status === 401) {
+        setIsAuthenticated(false);
+        setAiAuthRequired(true);
+        setWfStage("idle");
+        return;
+      }
+
+      if (response.status === 402) {
+        setAiUpgradeMessage(
+          body.error || "Plan limit reached. Upgrade to Pro to continue.",
+        );
+        setWfStage("idle");
+        return;
+      }
+
+      if (!response.ok || !body.qr) {
+        setWfError(body.error || `Workflow Agent failed (${response.status}).`);
+        setWfStage("idle");
+        return;
+      }
+
+      const qr = body.qr;
+      const now = new Date().toISOString();
+      saveLocalQrRecord({
+        id: qr.id,
+        short_code: qr.short_code,
+        user_id: null,
+        title: qr.title,
+        description: qr.description ?? null,
+        category: qr.category,
+        type: qr.type,
+        config_json: qr.config_json,
+        show_watermark: Boolean(qr.show_watermark ?? true),
+        scan_count: 0,
+        last_scanned_at: null,
+        last_scanned_by: null,
+        current_status: "ok",
+        last_inspected_at: null,
+        created_at: now,
+        updated_at: now,
+      });
+
+      const blocks = Array.isArray(body.blocks_used) ? body.blocks_used : [];
+      setWfBlocksUsed(blocks);
+      setWfCreatedProductsCount(
+        Array.isArray(body.created_products) ? body.created_products.length : 0,
+      );
+      setWfMemoryApplied(Boolean(body.agent_trace?.memory_applied));
+      setWfResultQrId(qr.id);
+      setWfStage("live");
+
+      setAiPreview({
+        shortCode: qr.short_code,
+        title: qr.title,
+        subtitle: `${blocks.length} workflow ${blocks.length === 1 ? "block" : "blocks"} • Live`,
+        isLocalFallback: Boolean(qr.isLocalFallback),
+        showWatermark: Boolean(qr.show_watermark ?? true),
+      });
+
+      if (qr.isLocalFallback && qr.notice) {
+        setBannerNotice(qr.notice);
+      }
+      trackEvent("qr_generated", {
+        source: "ai_workflow_agent",
+        type: qr.type,
+        isLocalFallback: Boolean(qr.isLocalFallback),
+      });
+    } catch {
+      setWfError("Network error while contacting AI Workflow Agent.");
+      setWfStage("idle");
+    } finally {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
     }
   }
 
@@ -1327,7 +1542,7 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
                   </span>
                   <div className="min-w-0">
                     <p className="truncate text-xs font-semibold text-ink">
-                      Injection Moulding IPQC (2-Hourly)
+                      Injection Moulding IPQC
                     </p>
                     <p className="truncate text-[11px] text-ink-muted">
                       Mould specs, master sample, cavity weight &amp; defect tracking
@@ -1335,7 +1550,7 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
                   </div>
                 </div>
                 <span className="inline-flex shrink-0 items-center gap-1 rounded border border-utility-blue/25 bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-utility-blue">
-                  Every 2h
+                  IPQC
                   <ArrowRight className="h-3 w-3" />
                 </span>
               </button>
@@ -1380,6 +1595,203 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
             <div className="p-5 sm:p-6">
               {activeTab === "agent" ? (
                 <div className="space-y-4">
+                  {/* Frontier AI Workflow Agent Builder */}
+                  <div className="rounded-xl border border-utility-blue/35 bg-utility-blue/[0.03] p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-ink">
+                        <Sparkles className="h-3.5 w-3.5 text-utility-blue" />
+                        AI WORKFLOW AGENT · AUTONOMOUS QR BUILDER
+                      </span>
+                      <span className="rounded border border-utility-blue/25 bg-surface px-2 py-0.5 font-mono text-[10px] font-medium text-utility-blue">
+                        Prompt / Image / PDF → Live QR
+                      </span>
+                    </div>
+                    <p className="text-xs leading-relaxed text-ink-muted">
+                      Describe your inspection, SOP, or IPQC workflow—or upload a
+                      drawing, spec sheet, or paper form. The agent composes
+                      validated blocks, extracts products, and publishes a live QR.
+                    </p>
+
+                    <textarea
+                      value={wfPrompt}
+                      onChange={(e) => {
+                        setWfPrompt(e.target.value);
+                        setWfError(null);
+                      }}
+                      rows={3}
+                      placeholder="e.g., Build an Injection Moulding IPQC QR for Cap-30mm & Bottle-500ml with 3-sample weight check, Pareto defect matrix, Master Sample photo proof, and buyer-safe PDF..."
+                      className="w-full rounded-lg border border-border bg-surface px-3.5 py-2.5 text-sm text-ink outline-none focus:border-utility-blue"
+                    />
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-xs font-medium text-ink transition-colors hover:border-utility-blue/50">
+                        <Upload className="h-3.5 w-3.5 text-utility-blue" />
+                        <span>
+                          {wfFile
+                            ? wfFile.name
+                            : "Attach Image / PDF / Spec (Optional)"}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*,application/pdf,text/*"
+                          className="sr-only"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0] ?? null;
+                            setWfFile(f);
+                            setWfError(null);
+                          }}
+                        />
+                      </label>
+                      {wfFile ? (
+                        <button
+                          type="button"
+                          onClick={() => setWfFile(null)}
+                          className="inline-flex items-center gap-1 text-xs text-ink-muted hover:text-alert-red"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          Remove file
+                        </button>
+                      ) : null}
+                    </div>
+
+                    {/* Live Autonomous Loop Progress */}
+                    {wfStage !== "idle" ? (
+                      <div className="rounded-lg border border-border bg-surface p-3">
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                          {(
+                            [
+                              { id: "understanding", label: "Understanding" },
+                              { id: "composing", label: "Composing Blocks" },
+                              { id: "verifying", label: "Verifying" },
+                              { id: "live", label: "Live" },
+                            ] as const
+                          ).map((step, idx) => {
+                            const order: Record<WorkflowAgentStage, number> = {
+                              idle: -1,
+                              understanding: 0,
+                              composing: 1,
+                              verifying: 2,
+                              live: 3,
+                            };
+                            const currentIdx = order[wfStage];
+                            const isDone =
+                              wfStage === "live"
+                                ? idx <= 3
+                                : idx < currentIdx;
+                            const isCurrent =
+                              wfStage !== "live" && idx === currentIdx;
+                            return (
+                              <div
+                                key={step.id}
+                                className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium ${
+                                  isDone
+                                    ? "border-action-green/35 bg-action-green/10 text-action-green"
+                                    : isCurrent
+                                      ? "border-utility-blue/40 bg-utility-blue/10 text-utility-blue"
+                                      : "border-border bg-canvas text-ink-muted"
+                                }`}
+                              >
+                                {isDone ? (
+                                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                                ) : isCurrent ? (
+                                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                                ) : (
+                                  <span className="h-2 w-2 shrink-0 rounded-full bg-border" />
+                                )}
+                                <span className="truncate">{step.label}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {wfStage === "live" && wfBlocksUsed.length > 0 ? (
+                          <div className="mt-2.5 space-y-2 border-t border-border pt-2.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-mono text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
+                                Blocks Assembled:
+                              </span>
+                              {wfBlocksUsed.map((blockId) => (
+                                <span
+                                  key={blockId}
+                                  className="inline-flex items-center rounded-md border border-utility-blue/30 bg-utility-blue/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-utility-blue"
+                                >
+                                  {WORKFLOW_BLOCK_LABELS[blockId] ?? blockId}
+                                </span>
+                              ))}
+                              {wfCreatedProductsCount > 0 ? (
+                                <span className="inline-flex items-center rounded-md border border-action-green/30 bg-action-green/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-action-green">
+                                  +{wfCreatedProductsCount} Product
+                                  {wfCreatedProductsCount === 1 ? "" : "s"} Saved
+                                </span>
+                              ) : null}
+                              {wfMemoryApplied ? (
+                                <span className="inline-flex items-center rounded-md border border-border bg-canvas px-2 py-0.5 font-mono text-[10px] text-ink-muted">
+                                  Workspace Memory Applied
+                                </span>
+                              ) : null}
+                            </div>
+                            {wfResultQrId ? (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <Link
+                                  href={`/studio/${wfResultQrId}`}
+                                  className="inline-flex items-center gap-1 text-xs font-semibold text-utility-blue hover:underline"
+                                >
+                                  Customize in Studio
+                                  <ArrowRight className="h-3 w-3" />
+                                </Link>
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+
+                    {wfError ? (
+                      <div className="flex items-start gap-2 rounded-lg border border-alert-red/30 bg-alert-red/5 px-3 py-2 text-xs text-alert-red">
+                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                        <span>{wfError}</span>
+                      </div>
+                    ) : null}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          "Injection Moulding IPQC with 3-sample weight, defects & buyer PDF",
+                          "DG Set daily check with photo proof & Hindi/English SOP",
+                        ].map((sample) => (
+                          <button
+                            key={sample}
+                            type="button"
+                            onClick={() => setWfPrompt(sample)}
+                            className="rounded-md border border-border bg-surface px-2 py-1 text-[11px] text-ink-muted hover:border-utility-blue/40 hover:text-ink"
+                          >
+                            {sample}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={
+                          wfStage === "understanding" ||
+                          wfStage === "composing" ||
+                          wfStage === "verifying"
+                        }
+                        onClick={handleWorkflowAgentSubmit}
+                        className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-action-green px-4 text-xs font-semibold text-white transition-opacity hover:opacity-95 disabled:opacity-60"
+                      >
+                        {wfStage === "understanding" ||
+                        wfStage === "composing" ||
+                        wfStage === "verifying" ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5" />
+                        )}
+                        Build Workflow QR
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Multi-Machine Fleet Copilot (Existing /agent flow) */}
                   <div className="rounded-xl border border-border bg-canvas p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-ink">
@@ -1594,6 +2006,42 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
                           </option>
                         ))}
                       </select>
+                      {inspectionSchedule === "custom" ? (
+                        <div className="mt-2 flex items-center gap-2">
+                          <label
+                            htmlFor="url-custom-interval-hours"
+                            className="text-[11px] font-medium text-ink-muted whitespace-nowrap"
+                          >
+                            Every (hours):
+                          </label>
+                          <input
+                            id="url-custom-interval-hours"
+                            type="number"
+                            min={MIN_CUSTOM_INTERVAL_HOURS}
+                            max={MAX_CUSTOM_INTERVAL_HOURS}
+                            value={customIntervalHours}
+                            onChange={(e) => {
+                              const parsed = Number(e.target.value);
+                              if (Number.isFinite(parsed)) {
+                                setCustomIntervalHours(
+                                  Math.min(
+                                    MAX_CUSTOM_INTERVAL_HOURS,
+                                    Math.max(
+                                      MIN_CUSTOM_INTERVAL_HOURS,
+                                      Math.round(parsed),
+                                    ),
+                                  ),
+                                );
+                              }
+                              setSavedQr(null);
+                            }}
+                            className="w-24 rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                          <span className="text-[11px] text-ink-muted">
+                            1–720h
+                          </span>
+                        </div>
+                      ) : null}
                     </div>
                   </div>
                   <div className="pt-1">
@@ -1623,7 +2071,7 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
                             Injection Moulding IPQC Mode
                           </span>
                           <span className="rounded border border-utility-blue/30 bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-utility-blue">
-                            2-Hourly
+                            {liveScheduleLabel || "IPQC"}
                           </span>
                         </div>
                         <button
@@ -1857,7 +2305,7 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
                                 e.target.value,
                               )
                             }
-                            placeholder="Every 2 Hours"
+                            placeholder="e.g., Every 4 Hours / Per Shift"
                             className="mt-1 w-full rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-ink outline-none focus:border-utility-blue"
                           />
                         </div>
@@ -2075,6 +2523,42 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
                           </option>
                         ))}
                       </select>
+                      {inspectionSchedule === "custom" ? (
+                        <div className="mt-2 flex items-center gap-2">
+                          <label
+                            htmlFor="text-custom-interval-hours"
+                            className="text-[11px] font-medium text-ink-muted whitespace-nowrap"
+                          >
+                            Every (hours):
+                          </label>
+                          <input
+                            id="text-custom-interval-hours"
+                            type="number"
+                            min={MIN_CUSTOM_INTERVAL_HOURS}
+                            max={MAX_CUSTOM_INTERVAL_HOURS}
+                            value={customIntervalHours}
+                            onChange={(e) => {
+                              const parsed = Number(e.target.value);
+                              if (Number.isFinite(parsed)) {
+                                setCustomIntervalHours(
+                                  Math.min(
+                                    MAX_CUSTOM_INTERVAL_HOURS,
+                                    Math.max(
+                                      MIN_CUSTOM_INTERVAL_HOURS,
+                                      Math.round(parsed),
+                                    ),
+                                  ),
+                                );
+                              }
+                              setSavedQr(null);
+                            }}
+                            className="w-24 rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                          <span className="text-[11px] text-ink-muted">
+                            1–720h
+                          </span>
+                        </div>
+                      ) : null}
                     </div>
 
                     <div>
@@ -2253,6 +2737,42 @@ export function HomeWorkbench({ initialTemplateId }: HomeWorkbenchProps) {
                           </option>
                         ))}
                       </select>
+                      {inspectionSchedule === "custom" ? (
+                        <div className="mt-2 flex items-center gap-2">
+                          <label
+                            htmlFor="ai-custom-interval-hours"
+                            className="text-[11px] font-medium text-ink-muted whitespace-nowrap"
+                          >
+                            Every (hours):
+                          </label>
+                          <input
+                            id="ai-custom-interval-hours"
+                            type="number"
+                            min={MIN_CUSTOM_INTERVAL_HOURS}
+                            max={MAX_CUSTOM_INTERVAL_HOURS}
+                            value={customIntervalHours}
+                            onChange={(e) => {
+                              const parsed = Number(e.target.value);
+                              if (Number.isFinite(parsed)) {
+                                setCustomIntervalHours(
+                                  Math.min(
+                                    MAX_CUSTOM_INTERVAL_HOURS,
+                                    Math.max(
+                                      MIN_CUSTOM_INTERVAL_HOURS,
+                                      Math.round(parsed),
+                                    ),
+                                  ),
+                                );
+                              }
+                              setSavedQr(null);
+                            }}
+                            className="w-24 rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-utility-blue"
+                          />
+                          <span className="text-[11px] text-ink-muted">
+                            1–720h
+                          </span>
+                        </div>
+                      ) : null}
                     </div>
                     <div>
                       <label

@@ -4,12 +4,14 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ChangeEvent,
   type FormEvent,
 } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
+  ArrowLeftRight,
   BarChart3,
   Camera,
   Check,
@@ -21,26 +23,33 @@ import {
   Loader2,
   MessageCircle,
   Minus,
+  Package,
   PauseCircle,
   Plus,
   Ruler,
+  Search,
   ShieldCheck,
   Trash2,
   Wrench,
+  X,
   XCircle,
 } from "lucide-react";
 import { trackEvent } from "@/components/AnalyticsProvider";
 import { SignaturePad } from "@/components/SignaturePad";
+import { getScheduleStatus } from "@/lib/inspection-schedule";
 import {
   calculateIpqcSummary,
   evaluateWeightTolerance,
   extractIpqcConfig,
   generateIpqcReportNo,
   mapDispositionToEquipmentStatus,
+  resolveActiveProductContext,
   sanitizeIpqcPayload,
+  type CustomProductInput,
   type IpqcCheckStatus,
   type IpqcDimensionRow,
   type IpqcFitmentCheckRow,
+  type IpqcProductLibraryItem,
   type IpqcSubmissionPayload,
   type IpqcVisualDefectEntry,
 } from "@/lib/ipqc-schema";
@@ -61,6 +70,7 @@ import type { QrCodeRow } from "@/types/qr";
 
 interface IpqcScanFormProps {
   record: QrCodeRow;
+  productLibrary?: IpqcProductLibraryItem[];
   allowPhoto?: boolean;
   isLocalFallback: boolean;
   isDemoFallback: boolean;
@@ -75,6 +85,55 @@ interface IpqcScanFormProps {
     equipmentStatus: EquipmentStatus,
     submittedAt: string,
   ) => void;
+}
+
+interface StoredProductSelection {
+  mode: "library" | "custom" | "qr_default";
+  productId?: string | null;
+  customInput?: CustomProductInput | null;
+}
+
+function getActiveProductStorageKey(qrId: string): string {
+  return `fastcc_ipqc_active_product_${qrId}`;
+}
+
+const productSelectionListeners = new Set<() => void>();
+
+function subscribeProductSelection(listener: () => void): () => void {
+  productSelectionListeners.add(listener);
+  if (typeof window === "undefined") return () => {};
+  const onStorage = (e: StorageEvent) => {
+    if (e.key?.startsWith("fastcc_ipqc_active_product_")) listener();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    productSelectionListeners.delete(listener);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+function getProductSelectionServerSnapshot(): string | null {
+  return null;
+}
+
+function parseStoredProductSelection(
+  raw: string | null,
+): StoredProductSelection | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as StoredProductSelection;
+    if (
+      parsed &&
+      (parsed.mode === "library" ||
+        parsed.mode === "custom" ||
+        parsed.mode === "qr_default")
+    ) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 interface EditableDimensionRow extends IpqcDimensionRow {
@@ -229,6 +288,7 @@ function CheckStatusToggle({
 
 export function IpqcScanForm({
   record,
+  productLibrary = [],
   allowPhoto = true,
   isLocalFallback,
   isDemoFallback,
@@ -244,9 +304,91 @@ export function IpqcScanForm({
     () => extractIpqcConfig(record.config_json),
     [record.config_json],
   );
-  const specs = ipqcConfig.ipqc_specs;
+  const scheduleStatus = useMemo(
+    () =>
+      getScheduleStatus({
+        config_json: record.config_json,
+        last_inspected_at: record.last_inspected_at,
+        created_at: record.created_at,
+      }),
+    [record.config_json, record.last_inspected_at, record.created_at],
+  );
 
-  // Accordion states (Product Master, Dimensions, Fitment collapsible so 2-hourly checks stay fast)
+  // Sticky Active Product Selection (localStorage per QR + config_json.ipqc.active_product_id default)
+  const storedProductRaw = useSyncExternalStore(
+    subscribeProductSelection,
+    () => {
+      if (typeof window === "undefined") return null;
+      try {
+        return window.localStorage.getItem(getActiveProductStorageKey(record.id));
+      } catch {
+        return null;
+      }
+    },
+    getProductSelectionServerSnapshot,
+  );
+  const storedProduct = useMemo(
+    () => parseStoredProductSelection(storedProductRaw),
+    [storedProductRaw],
+  );
+  const [isProductDrawerOpen, setIsProductDrawerOpen] = useState(false);
+  const [isCustomModeTab, setIsCustomModeTab] = useState(false);
+  const [productSearch, setProductSearch] = useState("");
+  const [customNameDraft, setCustomNameDraft] = useState("");
+  const [customPartNoDraft, setCustomPartNoDraft] = useState("");
+  const [customMaterialDraft, setCustomMaterialDraft] = useState("");
+  const [customWeightDraft, setCustomWeightDraft] = useState("");
+  const [customTolDraft, setCustomTolDraft] = useState("");
+  const [customFormError, setCustomFormError] = useState<string | null>(null);
+
+  const effectiveSelection = useMemo(() => {
+    if (storedProduct?.mode === "custom" && storedProduct.customInput?.name?.trim()) {
+      return {
+        selectedId: null as string | null | undefined,
+        customInput: storedProduct.customInput,
+      };
+    }
+    if (
+      storedProduct?.mode === "library" &&
+      storedProduct.productId &&
+      productLibrary.some((p) => p.id === storedProduct.productId)
+    ) {
+      return {
+        selectedId: storedProduct.productId,
+        customInput: null,
+      };
+    }
+    if (storedProduct?.mode === "qr_default") {
+      return {
+        selectedId: null as string | null | undefined,
+        customInput: null,
+      };
+    }
+    return {
+      selectedId: undefined,
+      customInput: null,
+    };
+  }, [storedProduct, productLibrary]);
+
+  const resolvedProduct = useMemo(
+    () =>
+      resolveActiveProductContext(
+        record.config_json,
+        productLibrary,
+        effectiveSelection.selectedId,
+        effectiveSelection.customInput,
+      ),
+    [
+      record.config_json,
+      productLibrary,
+      effectiveSelection.selectedId,
+      effectiveSelection.customInput,
+    ],
+  );
+  const specs = resolvedProduct.ipqc_specs;
+  const activeProductKey = `${resolvedProduct.mode}:${resolvedProduct.product_id ?? resolvedProduct.product_name}`;
+
+  // Accordion states (Product Master, Dimensions, Fitment collapsible so checks stay fast)
   const [isMasterOpen, setIsMasterOpen] = useState(false);
   const [isDimensionsOpen, setIsDimensionsOpen] = useState(false);
   const [isFitmentOpen, setIsFitmentOpen] = useState(false);
@@ -270,16 +412,121 @@ export function IpqcScanForm({
   >(null);
   const [rejectedPcsRaw, setRejectedPcsRaw] = useState("0");
 
-  // Section 4: Critical Dimensions
-  const [dimensions, setDimensions] = useState<EditableDimensionRow[]>(() =>
-    buildInitialDimensions(ipqcConfig.ipqc_dimensions),
+  // Section 4: Critical Dimensions (keyed by activeProductKey so product switches reset cleanly)
+  const [dimOverride, setDimOverride] = useState<{
+    key: string;
+    rows: EditableDimensionRow[];
+  } | null>(null);
+  const dimensions = useMemo(
+    () =>
+      dimOverride?.key === activeProductKey
+        ? dimOverride.rows
+        : buildInitialDimensions(resolvedProduct.ipqc_dimensions),
+    [dimOverride, activeProductKey, resolvedProduct.ipqc_dimensions],
   );
+  const setDimensions = (
+    updater:
+      | EditableDimensionRow[]
+      | ((prev: EditableDimensionRow[]) => EditableDimensionRow[]),
+  ) => {
+    setDimOverride((prev) => {
+      const currentRows =
+        prev?.key === activeProductKey
+          ? prev.rows
+          : buildInitialDimensions(resolvedProduct.ipqc_dimensions);
+      const nextRows =
+        typeof updater === "function" ? updater(currentRows) : updater;
+      return { key: activeProductKey, rows: nextRows };
+    });
+  };
   const customRowCounterRef = useRef(0);
 
-  // Section 5: Assembly / Fitment / Gauge Checks
-  const [fitmentChecks, setFitmentChecks] = useState<IpqcFitmentCheckRow[]>(
-    () => buildInitialFitments(ipqcConfig.ipqc_fitments),
+  // Section 5: Assembly / Fitment / Gauge Checks (keyed by activeProductKey)
+  const [fitmentOverride, setFitmentOverride] = useState<{
+    key: string;
+    rows: IpqcFitmentCheckRow[];
+  } | null>(null);
+  const fitmentChecks = useMemo(
+    () =>
+      fitmentOverride?.key === activeProductKey
+        ? fitmentOverride.rows
+        : buildInitialFitments(resolvedProduct.ipqc_fitments),
+    [fitmentOverride, activeProductKey, resolvedProduct.ipqc_fitments],
   );
+  const setFitmentChecks = (
+    updater:
+      | IpqcFitmentCheckRow[]
+      | ((prev: IpqcFitmentCheckRow[]) => IpqcFitmentCheckRow[]),
+  ) => {
+    setFitmentOverride((prev) => {
+      const currentRows =
+        prev?.key === activeProductKey
+          ? prev.rows
+          : buildInitialFitments(resolvedProduct.ipqc_fitments);
+      const nextRows =
+        typeof updater === "function" ? updater(currentRows) : updater;
+      return { key: activeProductKey, rows: nextRows };
+    });
+  };
+
+  function persistProductSelection(selection: StoredProductSelection) {
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(
+          getActiveProductStorageKey(record.id),
+          JSON.stringify(selection),
+        );
+      } catch {
+        // Ignore storage quota / privacy mode errors.
+      }
+    }
+    productSelectionListeners.forEach((listener) => listener());
+  }
+
+  function handleSelectLibraryProduct(productId: string | null) {
+    setDimOverride(null);
+    setFitmentOverride(null);
+    persistProductSelection(
+      productId
+        ? { mode: "library", productId }
+        : { mode: "qr_default", productId: null },
+    );
+    setIsProductDrawerOpen(false);
+    setIsCustomModeTab(false);
+    setProductSearch("");
+  }
+
+  function handleApplyCustomProduct() {
+    const cleanName = customNameDraft.trim();
+    if (!cleanName) {
+      setCustomFormError("Please enter a Custom Product Name.");
+      return;
+    }
+    const nextCustom: CustomProductInput = {
+      name: cleanName,
+      part_no: customPartNoDraft.trim() || undefined,
+      material_grade: customMaterialDraft.trim() || undefined,
+      std_weight_g: customWeightDraft.trim() || undefined,
+      weight_tolerance: customTolDraft.trim() || undefined,
+    };
+    setDimOverride(null);
+    setFitmentOverride(null);
+    persistProductSelection({ mode: "custom", customInput: nextCustom });
+    setCustomFormError(null);
+    setIsProductDrawerOpen(false);
+    setIsCustomModeTab(false);
+  }
+
+  const filteredProductLibrary = useMemo(() => {
+    const q = productSearch.trim().toLowerCase();
+    if (!q) return productLibrary;
+    return productLibrary.filter((item) => {
+      const haystack = [item.name, item.part_no ?? "", item.client_name ?? ""]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [productLibrary, productSearch]);
 
   // Section 6: Master Sample vs Live Production Photo
   const [actualPhotoLocation, setActualPhotoLocation] = useState("");
@@ -530,6 +777,15 @@ export function IpqcScanForm({
     };
 
     const sanitizedPayload = sanitizeIpqcPayload(rawPayload);
+    const payloadWithSnapshot = {
+      ...sanitizedPayload,
+      product_snapshot: {
+        mode: resolvedProduct.mode,
+        product_id: resolvedProduct.product_id,
+        product_name: resolvedProduct.product_name,
+        ipqc_specs: specs,
+      },
+    };
     const mapped = mapDispositionToEquipmentStatus(disposition);
     const stepResultsPayload = {
       language: langLegacyKey,
@@ -558,7 +814,12 @@ export function IpqcScanForm({
             stepResults: stepResultsPayload,
             batch_lot_no: trimmedBatchLot,
             disposition,
-            ipqc_payload: sanitizedPayload,
+            product_name: resolvedProduct.product_name,
+            selected_product_id:
+              resolvedProduct.mode === "library"
+                ? resolvedProduct.product_id
+                : null,
+            ipqc_payload: payloadWithSnapshot,
             report_no: reportNo,
           }),
         );
@@ -632,7 +893,8 @@ export function IpqcScanForm({
         report_no: reportNo,
         batch_lot_no: trimmedBatchLot,
         disposition,
-        ipqc_payload: sanitizedPayload as unknown as Json,
+        product_name: resolvedProduct.product_name,
+        ipqc_payload: payloadWithSnapshot as unknown as Json,
         created_at: submittedAt,
       });
       if (!isDemoFallback) {
@@ -678,8 +940,8 @@ export function IpqcScanForm({
     setVisualDefects(buildInitialVisualDefects(ipqcConfig.ipqc_visual_defects));
     setInspectedOverrideRaw(null);
     setRejectedPcsRaw("0");
-    setDimensions(buildInitialDimensions(ipqcConfig.ipqc_dimensions));
-    setFitmentChecks(buildInitialFitments(ipqcConfig.ipqc_fitments));
+    setDimensions(buildInitialDimensions(resolvedProduct.ipqc_dimensions));
+    setFitmentChecks(buildInitialFitments(resolvedProduct.ipqc_fitments));
     setActualPhotoLocation("");
     setProofPhotoName(null);
     setProofPhotoFile(null);
@@ -844,7 +1106,47 @@ export function IpqcScanForm({
   }
 
   return (
+    <>
     <form onSubmit={handleSubmit} className="space-y-4">
+      {/* Sticky Active Product Bar + 1-Tap Switcher */}
+      <section className="sticky top-[52px] z-10 rounded-xl border border-utility-blue/30 bg-surface/95 p-3 shadow-sm backdrop-blur-sm">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-utility-blue">
+                <Package className="h-3.5 w-3.5 shrink-0" />
+                {t.ipqcActiveProduct}
+              </span>
+              {resolvedProduct.mode === "custom" ? (
+                <span className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-800">
+                  {t.ipqcCustomProduct}
+                </span>
+              ) : resolvedProduct.mode === "library" ? (
+                <span className="rounded border border-action-green/30 bg-action-green/10 px-1.5 py-0.5 text-[10px] font-bold uppercase text-action-green">
+                  Library
+                </span>
+              ) : null}
+            </div>
+            <p className="mt-0.5 truncate text-sm font-bold text-ink">
+              {specs.product_name_part_no || resolvedProduct.product_name || record.title}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setIsCustomModeTab(false);
+              setCustomFormError(null);
+              setIsProductDrawerOpen(true);
+            }}
+            className="inline-flex min-h-12 shrink-0 items-center gap-1.5 rounded-lg border border-utility-blue/40 bg-utility-blue/10 px-3 text-xs font-bold text-utility-blue transition-colors hover:bg-utility-blue hover:text-white"
+          >
+            <ArrowLeftRight className="h-4 w-4 shrink-0" />
+            <span>{t.ipqcSwitchProduct}</span>
+          </button>
+        </div>
+      </section>
+
       {/* Fixed Product Master Header (Collapsible) */}
       <section className="rounded-xl border border-border bg-surface">
         <button
@@ -859,9 +1161,9 @@ export function IpqcScanForm({
                 <ClipboardList className="h-4 w-4 shrink-0" />
                 {t.ipqcProductMaster}
               </span>
-              {specs.inspection_frequency ? (
+              {scheduleStatus.schedule !== "none" ? (
                 <span className="rounded border border-border bg-canvas-muted px-2 py-0.5 font-mono text-[11px] font-semibold text-ink-muted">
-                  {specs.inspection_frequency}
+                  {scheduleStatus.scheduleLabel}
                 </span>
               ) : null}
             </div>
@@ -1925,5 +2227,265 @@ export function IpqcScanForm({
         </button>
       </section>
     </form>
+
+    {isProductDrawerOpen ? (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={t.ipqcSwitchProduct}
+        className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setIsProductDrawerOpen(false);
+        }}
+      >
+        <div className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border border-border bg-surface shadow-xl sm:rounded-2xl">
+          <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+            <div className="min-w-0">
+              <h2 className="truncate text-base font-bold text-ink">
+                {t.ipqcSwitchProduct}
+              </h2>
+              <p className="truncate text-xs text-ink-muted">
+                {record.title}
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="Close product switcher"
+              onClick={() => setIsProductDrawerOpen(false)}
+              className="flex min-h-12 min-w-12 shrink-0 items-center justify-center rounded-lg border border-border bg-canvas text-ink hover:bg-canvas-muted"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 border-b border-border bg-canvas/60 p-3">
+            <button
+              type="button"
+              onClick={() => {
+                setIsCustomModeTab(false);
+                setCustomFormError(null);
+              }}
+              className={`min-h-12 rounded-lg border px-3 text-xs font-bold transition-colors ${
+                !isCustomModeTab
+                  ? "border-ink bg-ink text-white"
+                  : "border-border bg-surface text-ink hover:bg-canvas-muted"
+              }`}
+            >
+              Saved Library ({productLibrary.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsCustomModeTab(true);
+                setCustomFormError(null);
+              }}
+              className={`min-h-12 rounded-lg border px-3 text-xs font-bold transition-colors ${
+                isCustomModeTab
+                  ? "border-ink bg-ink text-white"
+                  : "border-border bg-surface text-ink hover:bg-canvas-muted"
+              }`}
+            >
+              + Type Custom Product
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-4">
+            {!isCustomModeTab ? (
+              <div className="space-y-3">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ink-muted" />
+                  <input
+                    type="search"
+                    value={productSearch}
+                    onChange={(e) => setProductSearch(e.target.value)}
+                    placeholder="Search product name, part no., client..."
+                    className="min-h-12 w-full rounded-lg border border-border bg-canvas pr-3 pl-9 text-sm text-ink placeholder:text-ink-muted focus:border-ink focus:outline-none"
+                  />
+                </div>
+
+                {resolvedProduct.mode !== "qr_default" ? (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectLibraryProduct(null)}
+                    className="flex min-h-12 w-full items-center justify-between gap-2 rounded-xl border border-dashed border-border bg-canvas px-3.5 py-2.5 text-left text-xs font-semibold text-ink-muted hover:bg-canvas-muted hover:text-ink"
+                  >
+                    <span className="truncate">
+                      Revert to QR Default ({ipqcConfig.ipqc_specs.product_name_part_no || record.title})
+                    </span>
+                  </button>
+                ) : null}
+
+                {filteredProductLibrary.length === 0 ? (
+                  <div className="rounded-xl border border-border bg-canvas p-4 text-center text-xs text-ink-muted">
+                    {productLibrary.length === 0
+                      ? "No saved products in Workspace Product Library yet. Use '+ Type Custom Product' to inspect any ad-hoc part."
+                      : "No matching products found."}
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {filteredProductLibrary.map((item) => {
+                      const isActive =
+                        resolvedProduct.mode === "library" &&
+                        resolvedProduct.product_id === item.id;
+                      const itemSpecs =
+                        item.specs_json &&
+                        typeof item.specs_json === "object" &&
+                        !Array.isArray(item.specs_json)
+                          ? (item.specs_json as Record<string, unknown>)
+                          : {};
+                      const stdWeight =
+                        typeof itemSpecs.std_weight_g === "string"
+                          ? itemSpecs.std_weight_g
+                          : "";
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleSelectLibraryProduct(item.id)}
+                          className={`flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors ${
+                            isActive
+                              ? "border-action-green bg-action-green/10"
+                              : "border-border bg-canvas hover:bg-canvas-muted"
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-bold text-ink">
+                              {item.name}
+                              {item.part_no ? ` — ${item.part_no}` : ""}
+                            </p>
+                            <p className="mt-0.5 truncate text-xs text-ink-muted">
+                              {[
+                                item.client_name,
+                                stdWeight ? `${stdWeight} g` : null,
+                                item.master_sample_ref,
+                              ]
+                                .filter(Boolean)
+                                .join(" • ") || "Saved workspace product"}
+                            </p>
+                          </div>
+                          {isActive ? (
+                            <CheckCircle2 className="h-5 w-5 shrink-0 text-action-green" />
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900">
+                  Custom mode clears any prior product&apos;s Master Sample photo and fixed dimensions so reports never pair the wrong photo with a custom part.
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="ipqc-custom-name"
+                    className="block text-xs font-semibold uppercase tracking-wide text-ink-muted"
+                  >
+                    Product Name *
+                  </label>
+                  <input
+                    id="ipqc-custom-name"
+                    type="text"
+                    value={customNameDraft}
+                    onChange={(e) => setCustomNameDraft(e.target.value)}
+                    placeholder="e.g. 500ml HDPE Bottle"
+                    className="mt-1 min-h-12 w-full rounded-lg border border-border bg-canvas px-3 text-sm text-ink placeholder:text-ink-muted focus:border-ink focus:outline-none"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="min-w-0">
+                    <label
+                      htmlFor="ipqc-custom-part"
+                      className="block text-xs font-semibold uppercase tracking-wide text-ink-muted"
+                    >
+                      Part No.
+                    </label>
+                    <input
+                      id="ipqc-custom-part"
+                      type="text"
+                      value={customPartNoDraft}
+                      onChange={(e) => setCustomPartNoDraft(e.target.value)}
+                      placeholder="e.g. BTL-500"
+                      className="mt-1 min-h-12 w-full rounded-lg border border-border bg-canvas px-3 text-sm text-ink placeholder:text-ink-muted focus:border-ink focus:outline-none"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <label
+                      htmlFor="ipqc-custom-material"
+                      className="block text-xs font-semibold uppercase tracking-wide text-ink-muted"
+                    >
+                      Material
+                    </label>
+                    <input
+                      id="ipqc-custom-material"
+                      type="text"
+                      value={customMaterialDraft}
+                      onChange={(e) => setCustomMaterialDraft(e.target.value)}
+                      placeholder="e.g. HDPE"
+                      className="mt-1 min-h-12 w-full rounded-lg border border-border bg-canvas px-3 text-sm text-ink placeholder:text-ink-muted focus:border-ink focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="min-w-0">
+                    <label
+                      htmlFor="ipqc-custom-weight"
+                      className="block text-xs font-semibold uppercase tracking-wide text-ink-muted"
+                    >
+                      Std. Weight (g)
+                    </label>
+                    <input
+                      id="ipqc-custom-weight"
+                      type="text"
+                      inputMode="decimal"
+                      value={customWeightDraft}
+                      onChange={(e) => setCustomWeightDraft(e.target.value)}
+                      placeholder="e.g. 28.0"
+                      className="mt-1 min-h-12 w-full rounded-lg border border-border bg-canvas px-3 font-mono text-sm text-ink placeholder:text-ink-muted focus:border-ink focus:outline-none"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <label
+                      htmlFor="ipqc-custom-tol"
+                      className="block text-xs font-semibold uppercase tracking-wide text-ink-muted"
+                    >
+                      Weight Tol.
+                    </label>
+                    <input
+                      id="ipqc-custom-tol"
+                      type="text"
+                      value={customTolDraft}
+                      onChange={(e) => setCustomTolDraft(e.target.value)}
+                      placeholder="e.g. ± 0.5 g"
+                      className="mt-1 min-h-12 w-full rounded-lg border border-border bg-canvas px-3 font-mono text-sm text-ink placeholder:text-ink-muted focus:border-ink focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {customFormError ? (
+                  <p className="text-xs font-semibold text-alert-red">
+                    {customFormError}
+                  </p>
+                ) : null}
+
+                <button
+                  type="button"
+                  onClick={handleApplyCustomProduct}
+                  className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-utility-blue px-4 text-sm font-bold text-white transition-opacity hover:opacity-95"
+                >
+                  <Check className="h-4 w-4 shrink-0" />
+                  Use Custom Product
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    ) : null}
+    </>
   );
 }

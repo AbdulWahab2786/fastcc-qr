@@ -179,6 +179,26 @@ export function getQrFolder(qr: Pick<QrCodeRow, "config_json">): string {
   return getQrFolderRaw(qr) || UNASSIGNED_FOLDER;
 }
 
+/** Safely reads `config_json.ipqc` metadata (`machine_mode` and `active_product_id`). */
+export function getQrIpqcMeta(qr: Pick<QrCodeRow, "config_json">): {
+  machine_mode: boolean;
+  active_product_id: string | null;
+} {
+  if (!isJsonObjectRecord(qr.config_json) || !isJsonObjectRecord(qr.config_json.ipqc)) {
+    return { machine_mode: false, active_product_id: null };
+  }
+  const machineMode = qr.config_json.ipqc.machine_mode === true;
+  const activeProductId =
+    typeof qr.config_json.ipqc.active_product_id === "string" &&
+    qr.config_json.ipqc.active_product_id.trim().length > 0
+      ? qr.config_json.ipqc.active_product_id.trim()
+      : null;
+  return {
+    machine_mode: machineMode,
+    active_product_id: activeProductId,
+  };
+}
+
 /** Returns sorted unique non-empty folder names across a set of QR records. */
 export function extractUniqueFolders(
   records: readonly Pick<QrCodeRow, "config_json">[],
@@ -376,6 +396,7 @@ export function getLocalInspectionLogs(qrCodeId?: string): InspectionLogRow[] {
             batch_lot_no: entry.batch_lot_no ?? null,
             disposition: entry.disposition ?? null,
             ipqc_payload: entry.ipqc_payload ?? null,
+            product_name: entry.product_name ?? null,
             approved_by_name: entry.approved_by_name ?? null,
             approved_signature_data: entry.approved_signature_data ?? null,
             approved_at: entry.approved_at ?? null,

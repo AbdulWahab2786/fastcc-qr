@@ -17,6 +17,11 @@ import { inspectionAccess, workerRecord } from "@/lib/inspection-access";
 import {
   WORKER_SESSION_COOKIE_NAME,
 } from "@/lib/worker-session";
+import {
+  isIpqcConfig,
+  type IpqcProductLibraryItem,
+} from "@/lib/ipqc-schema";
+import { getQrIpqcMeta } from "@/lib/qr-utils";
 import { isUuid, type QrCodeRow, type SopStepRow } from "@/types/qr";
 
 interface WorkerQrPageProps {
@@ -34,6 +39,7 @@ function normalizeRouteId(rawId: string): string {
 async function loadWorkerQrData(rawId: string): Promise<{
   record: QrCodeRow | null;
   steps: SopStepRow[];
+  productLibrary: IpqcProductLibraryItem[];
   pinLock: WorkerPinLockState;
   allowPhoto?: boolean;
 }> {
@@ -44,7 +50,7 @@ async function loadWorkerQrData(rawId: string): Promise<{
   };
   const cleanId = normalizeRouteId(rawId);
   if (!cleanId || !hasSupabaseEnv()) {
-    return { record: null, steps: [], pinLock: defaultPinLock };
+    return { record: null, steps: [], productLibrary: [], pinLock: defaultPinLock };
   }
 
   try {
@@ -56,7 +62,7 @@ async function loadWorkerQrData(rawId: string): Promise<{
       : await query.eq("short_code", cleanId).maybeSingle();
 
     if (qrError || !qrRow) {
-      return { record: null, steps: [], pinLock: defaultPinLock };
+      return { record: null, steps: [], productLibrary: [], pinLock: defaultPinLock };
     }
 
     const cookie = (await cookies()).get(WORKER_SESSION_COOKIE_NAME)?.value;
@@ -64,7 +70,9 @@ async function loadWorkerQrData(rawId: string): Promise<{
     if (access.status === 503 || access.status === 409) throw new Error("Policy unavailable");
     if (access.status === 401) {
       return {
-        record: workerRecord(qrRow, true), steps: [],
+        record: workerRecord(qrRow, true),
+        steps: [],
+        productLibrary: [],
         pinLock: { required: true, unlocked: false, staffName: null },
       };
     }
@@ -81,14 +89,34 @@ async function loadWorkerQrData(rawId: string): Promise<{
       .order("step_order", { ascending: true });
 
     if (stepsError) throw new Error("Steps unavailable");
+
+    let productLibrary: IpqcProductLibraryItem[] = [];
+    if (
+      isIpqcConfig(qrRow.config_json) ||
+      getQrIpqcMeta(qrRow).machine_mode === true
+    ) {
+      try {
+        const { data: libRows, error: libError } = await supabase.rpc(
+          "get_qr_product_library",
+          { p_short_code: qrRow.short_code },
+        );
+        if (!libError && Array.isArray(libRows)) {
+          productLibrary = libRows as IpqcProductLibraryItem[];
+        }
+      } catch {
+        // Graceful fallback if migration 011 is not applied yet.
+      }
+    }
+
     return {
       record: workerRecord(qrRow, false),
       allowPhoto: Boolean(qrRow.user_id),
       steps: stepRows ?? [],
+      productLibrary,
       pinLock,
     };
   } catch {
-    return { record: null, steps: [], pinLock: defaultPinLock };
+    return { record: null, steps: [], productLibrary: [], pinLock: defaultPinLock };
   }
 }
 
@@ -97,7 +125,8 @@ async function WorkerQrContent({ params }: WorkerQrPageProps) {
   const { id } = await params;
   const cleanId = normalizeRouteId(id);
   const supabaseConfigured = hasSupabaseEnv();
-  const { record, steps, pinLock, allowPhoto } = await loadWorkerQrData(cleanId);
+  const { record, steps, productLibrary, pinLock, allowPhoto } =
+    await loadWorkerQrData(cleanId);
 
   if (supabaseConfigured && !record && cleanId !== "demo") {
     return <main>Inspection unavailable. Check the QR or retry before starting work.</main>;
@@ -110,6 +139,7 @@ async function WorkerQrContent({ params }: WorkerQrPageProps) {
       routeId={cleanId}
       initialRecord={record}
       initialSteps={steps}
+      initialProductLibrary={productLibrary}
       supabaseConfigured={supabaseConfigured}
       initialPinLock={pinLock}
     />

@@ -3,10 +3,13 @@ import type { QrCodeRow } from "@/types/qr";
 
 export type InspectionSchedule =
   | "none"
-  | "every_2h"
   | "daily"
   | "weekly"
-  | "monthly";
+  | "monthly"
+  | "custom";
+
+export const MIN_CUSTOM_INTERVAL_HOURS = 1;
+export const MAX_CUSTOM_INTERVAL_HOURS = 720;
 
 export interface InspectionScheduleOption {
   value: InspectionSchedule;
@@ -16,10 +19,10 @@ export interface InspectionScheduleOption {
 
 export const INSPECTION_SCHEDULE_OPTIONS: readonly InspectionScheduleOption[] = [
   { value: "none", label: "None", shortLabel: "None" },
-  { value: "every_2h", label: "Every 2 Hours (IPQC)", shortLabel: "Every 2h" },
   { value: "daily", label: "Daily (Every 24h)", shortLabel: "Daily" },
   { value: "weekly", label: "Weekly (Every 7d)", shortLabel: "Weekly" },
   { value: "monthly", label: "Monthly (Every 30d)", shortLabel: "Monthly" },
+  { value: "custom", label: "Custom Interval", shortLabel: "Custom" },
 ];
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -27,25 +30,32 @@ const DAY_MS = 24 * HOUR_MS;
 const MINUTE_MS = 60 * 1000;
 
 const SCHEDULE_THRESHOLDS_MS: Record<
-  Exclude<InspectionSchedule, "none">,
+  Exclude<InspectionSchedule, "none" | "custom">,
   number
 > = {
-  every_2h: 2 * HOUR_MS,
   daily: DAY_MS,
   weekly: 7 * DAY_MS,
   monthly: 30 * DAY_MS,
 };
 
-const SCHEDULE_SHORT_LABELS: Record<InspectionSchedule, string> = {
+const SCHEDULE_SHORT_LABELS: Record<
+  Exclude<InspectionSchedule, "custom">,
+  string
+> = {
   none: "None",
-  every_2h: "Every 2h",
   daily: "Daily",
   weekly: "Weekly",
   monthly: "Monthly",
 };
 
+export interface ResolvedQrScheduleConfig {
+  schedule: InspectionSchedule;
+  custom_interval_hours?: number;
+}
+
 export interface ScheduleStatus {
   schedule: InspectionSchedule;
+  customIntervalHours?: number;
   isOverdue: boolean;
   isPaused?: boolean;
   label: string;
@@ -58,13 +68,43 @@ function isJsonObject(
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Normalizes any unknown input to a valid `InspectionSchedule` value. */
+/**
+ * Normalizes a custom interval in hours to a positive integer in `1..720`,
+ * returning `undefined` when the input is missing or invalid.
+ */
+export function normalizeCustomIntervalHours(
+  value: unknown,
+): number | undefined {
+  let num: number | null = null;
+  if (typeof value === "number") {
+    num = value;
+  } else if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    num = Number(trimmed);
+  }
+  if (num === null || !Number.isFinite(num) || num <= 0) {
+    return undefined;
+  }
+  return Math.min(
+    MAX_CUSTOM_INTERVAL_HOURS,
+    Math.max(MIN_CUSTOM_INTERVAL_HOURS, Math.round(num)),
+  );
+}
+
+/**
+ * Normalizes any unknown input to a valid `InspectionSchedule` value.
+ * Legacy `'every_2h'` values map to `'custom'`.
+ */
 export function normalizeInspectionSchedule(value: unknown): InspectionSchedule {
+  if (value === "every_2h") {
+    return "custom";
+  }
   if (
-    value === "every_2h" ||
     value === "daily" ||
     value === "weekly" ||
     value === "monthly" ||
+    value === "custom" ||
     value === "none"
   ) {
     return value;
@@ -72,12 +112,48 @@ export function normalizeInspectionSchedule(value: unknown): InspectionSchedule 
   return "none";
 }
 
+/**
+ * Resolves `config_json.inspection_schedule` and `config_json.custom_interval_hours`,
+ * normalizing legacy `'every_2h'` rows to `{ schedule: 'custom', custom_interval_hours: 2 }`.
+ */
+export function resolveQrScheduleConfig(
+  configJson: Json | unknown,
+): ResolvedQrScheduleConfig {
+  if (!isJsonObject(configJson)) {
+    return { schedule: "none" };
+  }
+  const rawSchedule = configJson.inspection_schedule;
+  if (rawSchedule === "every_2h") {
+    return {
+      schedule: "custom",
+      custom_interval_hours:
+        normalizeCustomIntervalHours(configJson.custom_interval_hours) ?? 2,
+    };
+  }
+  const schedule = normalizeInspectionSchedule(rawSchedule);
+  if (schedule === "custom") {
+    return {
+      schedule: "custom",
+      custom_interval_hours: normalizeCustomIntervalHours(
+        configJson.custom_interval_hours,
+      ),
+    };
+  }
+  return { schedule };
+}
+
 /** Safely reads `config_json.inspection_schedule`, defaulting to `'none'`. */
 export function getQrSchedule(
   qr: Pick<QrCodeRow, "config_json">,
 ): InspectionSchedule {
-  if (!isJsonObject(qr.config_json)) return "none";
-  return normalizeInspectionSchedule(qr.config_json.inspection_schedule);
+  return resolveQrScheduleConfig(qr.config_json).schedule;
+}
+
+/** Safely reads `config_json.custom_interval_hours` (with legacy `'every_2h'` -> `2`). */
+export function getQrCustomIntervalHours(
+  qr: Pick<QrCodeRow, "config_json">,
+): number | undefined {
+  return resolveQrScheduleConfig(qr.config_json).custom_interval_hours;
 }
 
 /** Safely reads `config_json.production_paused`, defaulting to `false`. */
@@ -124,8 +200,15 @@ export function getScheduleStatus(
   qr: Pick<QrCodeRow, "config_json" | "last_inspected_at" | "created_at">,
   nowMs = Date.now(),
 ): ScheduleStatus {
-  const schedule = getQrSchedule(qr);
-  const scheduleLabel = SCHEDULE_SHORT_LABELS[schedule];
+  const { schedule, custom_interval_hours } = resolveQrScheduleConfig(
+    qr.config_json,
+  );
+  const effectiveCustomHours =
+    schedule === "custom" ? (custom_interval_hours ?? 24) : undefined;
+  const scheduleLabel =
+    schedule === "custom"
+      ? `Every ${effectiveCustomHours}h`
+      : SCHEDULE_SHORT_LABELS[schedule];
   const paused = isProductionPaused(qr);
 
   if (schedule === "none") {
@@ -141,6 +224,9 @@ export function getScheduleStatus(
   if (paused) {
     return {
       schedule,
+      ...(effectiveCustomHours !== undefined
+        ? { customIntervalHours: effectiveCustomHours }
+        : {}),
       isOverdue: false,
       isPaused: true,
       label: "Paused",
@@ -148,7 +234,10 @@ export function getScheduleStatus(
     };
   }
 
-  const thresholdMs = SCHEDULE_THRESHOLDS_MS[schedule];
+  const thresholdMs =
+    schedule === "custom"
+      ? (effectiveCustomHours ?? 24) * HOUR_MS
+      : SCHEDULE_THRESHOLDS_MS[schedule];
   const lastInspectedMs = qr.last_inspected_at
     ? Date.parse(qr.last_inspected_at)
     : Number.NaN;
@@ -164,6 +253,9 @@ export function getScheduleStatus(
 
   return {
     schedule,
+    ...(effectiveCustomHours !== undefined
+      ? { customIntervalHours: effectiveCustomHours }
+      : {}),
     isOverdue,
     isPaused: false,
     label: isOverdue

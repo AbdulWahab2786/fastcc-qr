@@ -33,7 +33,7 @@ import { IpqcScanForm } from "@/components/IpqcScanForm";
 import { SignaturePad } from "@/components/SignaturePad";
 import { trackEvent } from "@/components/AnalyticsProvider";
 import { getScheduleStatus } from "@/lib/inspection-schedule";
-import { isIpqcConfig } from "@/lib/ipqc-schema";
+import { isIpqcConfig, type IpqcProductLibraryItem } from "@/lib/ipqc-schema";
 import { stampInspectionPhoto } from "@/lib/photo-watermark";
 import { buildFaultyWhatsAppAlertUrl } from "@/lib/whatsapp";
 import {
@@ -113,6 +113,7 @@ interface WorkerScanClientProps {
   allowPhoto: boolean;
   initialRecord: QrCodeRow | null;
   initialSteps: SopStepRow[];
+  initialProductLibrary?: IpqcProductLibraryItem[];
   supabaseConfigured: boolean;
   initialPinLock?: WorkerPinLockState;
 }
@@ -345,6 +346,7 @@ export function WorkerScanClient({
   allowPhoto,
   initialRecord,
   initialSteps,
+  initialProductLibrary = [],
   supabaseConfigured,
   initialPinLock = { required: false, unlocked: true, staffName: null },
 }: WorkerScanClientProps) {
@@ -1017,6 +1019,7 @@ export function WorkerScanClient({
         {isIpqcMode && isPinUnlocked ? (
           <IpqcScanForm
             record={record}
+            productLibrary={initialProductLibrary}
             allowPhoto={allowPhoto}
             isLocalFallback={isLocalFallback}
             isDemoFallback={isDemoFallback}

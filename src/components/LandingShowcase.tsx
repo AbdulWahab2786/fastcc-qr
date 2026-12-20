@@ -161,7 +161,7 @@ export function LandingShowcase() {
         </div>
 
         {/* AI & Agent-Ready MCP + Webhooks Spotlight */}
-        <div className="mt-8 grid grid-cols-1 gap-6 rounded-xl border border-border bg-surface p-6 sm:p-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-center">
+        <div className="mt-8 grid grid-cols-1 gap-6 overflow-hidden rounded-xl border border-border bg-surface p-6 sm:p-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-center">
           <div>
             <span className="inline-flex items-center gap-1.5 rounded border border-utility-blue/30 bg-utility-blue/10 px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wide text-utility-blue">
               <Bot className="h-3.5 w-3.5" />
@@ -200,7 +200,7 @@ export function LandingShowcase() {
             </div>
           </div>
 
-          <div className="space-y-3 rounded-xl border border-border bg-canvas p-4">
+          <div className="min-w-0 space-y-3 rounded-xl border border-border bg-canvas p-4">
             <div className="flex items-center justify-between border-b border-border pb-2">
               <span className="font-mono text-[11px] font-semibold text-ink">
                 mcp.json • Claude / Cursor
@@ -209,10 +209,10 @@ export function LandingShowcase() {
                 MCP + WEBHOOKS
               </span>
             </div>
-            <pre className="overflow-x-auto rounded-lg border border-border bg-surface p-3 font-mono text-[11px] leading-relaxed text-ink">
+            <pre className="max-w-full overflow-x-auto rounded-lg border border-border bg-surface p-3 font-mono text-[11px] leading-relaxed text-ink">
               <code>{MCP_CONFIG_SNIPPET}</code>
             </pre>
-            <pre className="overflow-x-auto rounded-lg border border-border bg-surface p-3 font-mono text-[11px] leading-relaxed text-ink-muted">
+            <pre className="max-w-full overflow-x-auto rounded-lg border border-border bg-surface p-3 font-mono text-[11px] leading-relaxed text-ink-muted">
               <code>{WEBHOOK_PAYLOAD_SNIPPET}</code>
             </pre>
           </div>

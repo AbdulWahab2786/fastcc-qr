@@ -59,6 +59,39 @@ export interface IpqcConfig {
   ipqc_visual_defects: string[];
 }
 
+export interface IpqcProductLibraryItem {
+  id: string;
+  user_id?: string;
+  name: string;
+  part_no: string | null;
+  client_name: string | null;
+  specs_json: Partial<IpqcProductSpecs> | Json;
+  dimensions_json: IpqcDimensionSpec[] | Json;
+  fitment_json: IpqcFitmentSpec[] | Json;
+  master_sample_photo_url: string | null;
+  master_sample_ref: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface CustomProductInput {
+  name: string;
+  part_no?: string;
+  material_grade?: string;
+  std_weight_g?: string;
+  weight_tolerance?: string;
+  cavity_nos?: string;
+}
+
+export interface ResolvedProductContext {
+  mode: "library" | "custom" | "qr_default";
+  product_id: string | null;
+  product_name: string;
+  ipqc_specs: IpqcProductSpecs;
+  ipqc_dimensions: IpqcDimensionSpec[];
+  ipqc_fitments: IpqcFitmentSpec[];
+}
+
 export interface IpqcSummaryResult {
   inspectedPcs: number;
   rejectedPcs: number;
@@ -77,7 +110,7 @@ export const DEFAULT_IPQC_PRODUCT_SPECS: IpqcProductSpecs = {
   weight_tolerance: "± 0.5 g",
   cavity_nos: "1 - 4",
   drawing_revision: "Rev A",
-  inspection_frequency: "Every 2 Hours",
+  inspection_frequency: "Per Scheduled Interval",
   master_sample_photo_url: "",
   master_sample_ref: "GS-001",
 };
@@ -105,7 +138,7 @@ export const DEFAULT_IPQC_FITMENTS: readonly IpqcFitmentSpec[] = [
 export const IPQC_PRESET_TITLE = "IMM-01 — Injection Moulding IPQC";
 export const IPQC_PRESET_CATEGORY = "Injection Moulding IPQC";
 export const IPQC_PRESET_DESCRIPTION =
-  "2-hourly in-process quality control (IPQC) patrol inspection for injection moulding presses, cavities, weight, dimensions, and visual defects.";
+  "In-process quality control (IPQC) patrol inspection for injection moulding presses, cavities, weight, dimensions, and visual defects.";
 
 export const IPQC_PRESET_STEPS: readonly IndustryTemplateStep[] = [
   {
@@ -165,6 +198,41 @@ function readStringField(
 export function isIpqcConfig(config: Json | unknown): boolean {
   if (!isJsonRecord(config)) return false;
   return config.qc_mode === "ipqc";
+}
+
+function parseDimensionSpecs(
+  raw: unknown,
+  fallback: readonly IpqcDimensionSpec[],
+): IpqcDimensionSpec[] {
+  if (!Array.isArray(raw)) {
+    return fallback.map((d) => ({ ...d }));
+  }
+  return raw.filter(isJsonRecord).map((row) => ({
+    drawing_ref: typeof row.drawing_ref === "string" ? row.drawing_ref : "",
+    nominal_tol_mm:
+      typeof row.nominal_tol_mm === "string" ? row.nominal_tol_mm : "",
+    instrument_gauge_id:
+      typeof row.instrument_gauge_id === "string"
+        ? row.instrument_gauge_id
+        : "",
+  }));
+}
+
+function parseFitmentSpecs(
+  raw: unknown,
+  fallback: readonly IpqcFitmentSpec[],
+): IpqcFitmentSpec[] {
+  if (!Array.isArray(raw)) {
+    return fallback.map((f) => ({ ...f }));
+  }
+  return raw.filter(isJsonRecord).map((row) => ({
+    check_fixture_id:
+      typeof row.check_fixture_id === "string" ? row.check_fixture_id : "",
+    acceptance_criteria:
+      typeof row.acceptance_criteria === "string"
+        ? row.acceptance_criteria
+        : "",
+  }));
 }
 
 /** Safely parses `config_json` into strongly-typed IPQC specs, dimensions, and fitment checkpoints. */
@@ -240,30 +308,14 @@ export function extractIpqcConfig(config: Json | unknown): IpqcConfig {
     ),
   };
 
-  const ipqc_dimensions: IpqcDimensionSpec[] = Array.isArray(
+  const ipqc_dimensions = parseDimensionSpecs(
     root.ipqc_dimensions,
-  )
-    ? root.ipqc_dimensions.filter(isJsonRecord).map((row) => ({
-        drawing_ref: typeof row.drawing_ref === "string" ? row.drawing_ref : "",
-        nominal_tol_mm:
-          typeof row.nominal_tol_mm === "string" ? row.nominal_tol_mm : "",
-        instrument_gauge_id:
-          typeof row.instrument_gauge_id === "string"
-            ? row.instrument_gauge_id
-            : "",
-      }))
-    : DEFAULT_IPQC_DIMENSIONS.map((d) => ({ ...d }));
-
-  const ipqc_fitments: IpqcFitmentSpec[] = Array.isArray(root.ipqc_fitments)
-    ? root.ipqc_fitments.filter(isJsonRecord).map((row) => ({
-        check_fixture_id:
-          typeof row.check_fixture_id === "string" ? row.check_fixture_id : "",
-        acceptance_criteria:
-          typeof row.acceptance_criteria === "string"
-            ? row.acceptance_criteria
-            : "",
-      }))
-    : DEFAULT_IPQC_FITMENTS.map((f) => ({ ...f }));
+    DEFAULT_IPQC_DIMENSIONS,
+  );
+  const ipqc_fitments = parseFitmentSpecs(
+    root.ipqc_fitments,
+    DEFAULT_IPQC_FITMENTS,
+  );
 
   const parsedDefects = Array.isArray(root.ipqc_visual_defects)
     ? root.ipqc_visual_defects.filter(
@@ -281,6 +333,175 @@ export function extractIpqcConfig(config: Json | unknown): IpqcConfig {
     ipqc_dimensions,
     ipqc_fitments,
     ipqc_visual_defects,
+  };
+}
+
+/**
+ * Resolves the active product context for an IPQC inspection from either a custom
+ * ad-hoc product input, a saved workspace product library item, or the QR's default
+ * IPQC configuration.
+ *
+ * When in custom product mode, `master_sample_photo_url`, `master_sample_ref`,
+ * `ipqc_dimensions`, and `ipqc_fitments` are explicitly cleared so photos and specs
+ * never mismatch across products.
+ */
+export function resolveActiveProductContext(
+  config: IpqcConfig | Json | unknown,
+  library: readonly IpqcProductLibraryItem[],
+  selectedProductId?: string | null,
+  customProductInput?: CustomProductInput | null,
+): ResolvedProductContext {
+  const baseConfig = extractIpqcConfig(config);
+  const customName =
+    typeof customProductInput?.name === "string"
+      ? customProductInput.name.trim()
+      : "";
+
+  if (customName.length > 0) {
+    const partNo =
+      typeof customProductInput?.part_no === "string"
+        ? customProductInput.part_no.trim()
+        : "";
+    const productLabel = partNo ? `${customName} — ${partNo}` : customName;
+
+    return {
+      mode: "custom",
+      product_id: null,
+      product_name: customName,
+      ipqc_specs: {
+        ...baseConfig.ipqc_specs,
+        product_name_part_no: productLabel,
+        material_grade:
+          typeof customProductInput?.material_grade === "string"
+            ? customProductInput.material_grade.trim()
+            : "",
+        colour_masterbatch: "",
+        std_weight_g:
+          typeof customProductInput?.std_weight_g === "string"
+            ? customProductInput.std_weight_g.trim()
+            : "",
+        weight_tolerance:
+          typeof customProductInput?.weight_tolerance === "string"
+            ? customProductInput.weight_tolerance.trim()
+            : "",
+        cavity_nos:
+          typeof customProductInput?.cavity_nos === "string" &&
+          customProductInput.cavity_nos.trim().length > 0
+            ? customProductInput.cavity_nos.trim()
+            : baseConfig.ipqc_specs.cavity_nos,
+        drawing_revision: "",
+        master_sample_photo_url: "",
+        master_sample_ref: "",
+      },
+      ipqc_dimensions: [],
+      ipqc_fitments: [],
+    };
+  }
+
+  const root = isJsonRecord(config) ? config : {};
+  const ipqcMeta = isJsonRecord(root.ipqc) ? root.ipqc : null;
+  const fallbackActiveId =
+    ipqcMeta && typeof ipqcMeta.active_product_id === "string"
+      ? ipqcMeta.active_product_id.trim()
+      : null;
+  const targetProductId =
+    selectedProductId !== undefined ? selectedProductId : fallbackActiveId;
+
+  if (targetProductId) {
+    const matched = library.find((item) => item.id === targetProductId);
+    if (matched) {
+      const itemSpecs = isJsonRecord(matched.specs_json)
+        ? matched.specs_json
+        : {};
+      const defaultProductLabel = matched.part_no?.trim()
+        ? `${matched.name} — ${matched.part_no.trim()}`
+        : matched.name;
+
+      const mergedSpecs: IpqcProductSpecs = {
+        ...baseConfig.ipqc_specs,
+        company_name: readStringField(
+          itemSpecs,
+          "company_name",
+          matched.client_name?.trim() || baseConfig.ipqc_specs.company_name,
+        ),
+        product_name_part_no: readStringField(
+          itemSpecs,
+          "product_name_part_no",
+          defaultProductLabel,
+        ),
+        material_grade: readStringField(
+          itemSpecs,
+          "material_grade",
+          baseConfig.ipqc_specs.material_grade,
+        ),
+        colour_masterbatch: readStringField(
+          itemSpecs,
+          "colour_masterbatch",
+          baseConfig.ipqc_specs.colour_masterbatch,
+        ),
+        machine_type_tonnage: readStringField(
+          itemSpecs,
+          "machine_type_tonnage",
+          baseConfig.ipqc_specs.machine_type_tonnage,
+        ),
+        machine_mould_no: readStringField(
+          itemSpecs,
+          "machine_mould_no",
+          baseConfig.ipqc_specs.machine_mould_no,
+        ),
+        std_weight_g: readStringField(
+          itemSpecs,
+          "std_weight_g",
+          baseConfig.ipqc_specs.std_weight_g,
+        ),
+        weight_tolerance: readStringField(
+          itemSpecs,
+          "weight_tolerance",
+          baseConfig.ipqc_specs.weight_tolerance,
+        ),
+        cavity_nos: readStringField(
+          itemSpecs,
+          "cavity_nos",
+          baseConfig.ipqc_specs.cavity_nos,
+        ),
+        drawing_revision: readStringField(
+          itemSpecs,
+          "drawing_revision",
+          baseConfig.ipqc_specs.drawing_revision,
+        ),
+        inspection_frequency: readStringField(
+          itemSpecs,
+          "inspection_frequency",
+          baseConfig.ipqc_specs.inspection_frequency,
+        ),
+        master_sample_photo_url:
+          typeof matched.master_sample_photo_url === "string"
+            ? matched.master_sample_photo_url
+            : readStringField(itemSpecs, "master_sample_photo_url", ""),
+        master_sample_ref:
+          typeof matched.master_sample_ref === "string"
+            ? matched.master_sample_ref
+            : readStringField(itemSpecs, "master_sample_ref", ""),
+      };
+
+      return {
+        mode: "library",
+        product_id: matched.id,
+        product_name: matched.name,
+        ipqc_specs: mergedSpecs,
+        ipqc_dimensions: parseDimensionSpecs(matched.dimensions_json, []),
+        ipqc_fitments: parseFitmentSpecs(matched.fitment_json, []),
+      };
+    }
+  }
+
+  return {
+    mode: "qr_default",
+    product_id: null,
+    product_name: baseConfig.ipqc_specs.product_name_part_no,
+    ipqc_specs: baseConfig.ipqc_specs,
+    ipqc_dimensions: baseConfig.ipqc_dimensions,
+    ipqc_fitments: baseConfig.ipqc_fitments,
   };
 }
 

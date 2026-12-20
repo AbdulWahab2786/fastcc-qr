@@ -17,9 +17,10 @@ import type { Json } from "@/types/database";
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
 
-describe("IPQC Sprint 1 — 2-Hourly Schedule & Production Pause", () => {
-  it("normalizes every_2h and existing schedules cleanly", () => {
-    assert.equal(normalizeInspectionSchedule("every_2h"), "every_2h");
+describe("IPQC Sprint 1 — Custom & Legacy 2-Hourly Schedule & Production Pause", () => {
+  it("normalizes legacy every_2h to custom and existing schedules cleanly", () => {
+    assert.equal(normalizeInspectionSchedule("every_2h"), "custom");
+    assert.equal(normalizeInspectionSchedule("custom"), "custom");
     assert.equal(normalizeInspectionSchedule("daily"), "daily");
     assert.equal(normalizeInspectionSchedule("weekly"), "weekly");
     assert.equal(normalizeInspectionSchedule("monthly"), "monthly");
@@ -27,7 +28,7 @@ describe("IPQC Sprint 1 — 2-Hourly Schedule & Production Pause", () => {
     assert.equal(normalizeInspectionSchedule("unknown"), "none");
   });
 
-  it("computes Due in 45m and Overdue by 20m for every_2h", () => {
+  it("computes Due in 45m and Overdue by 20m for legacy every_2h (custom 2h)", () => {
     const nowMs = Date.UTC(2026, 11, 19, 12, 0, 0);
     const createdIso = new Date(nowMs - 5 * HOUR_MS).toISOString();
 
@@ -39,7 +40,8 @@ describe("IPQC Sprint 1 — 2-Hourly Schedule & Production Pause", () => {
       },
       nowMs,
     );
-    assert.equal(dueIn45.schedule, "every_2h");
+    assert.equal(dueIn45.schedule, "custom");
+    assert.equal(dueIn45.customIntervalHours, 2);
     assert.equal(dueIn45.isOverdue, false);
     assert.equal(dueIn45.isPaused, false);
     assert.equal(dueIn45.scheduleLabel, "Every 2h");
@@ -53,7 +55,8 @@ describe("IPQC Sprint 1 — 2-Hourly Schedule & Production Pause", () => {
       },
       nowMs,
     );
-    assert.equal(overdueBy20.schedule, "every_2h");
+    assert.equal(overdueBy20.schedule, "custom");
+    assert.equal(overdueBy20.customIntervalHours, 2);
     assert.equal(overdueBy20.isOverdue, true);
     assert.equal(overdueBy20.isPaused, false);
     assert.equal(overdueBy20.scheduleLabel, "Every 2h");
@@ -73,10 +76,11 @@ describe("IPQC Sprint 1 — 2-Hourly Schedule & Production Pause", () => {
       created_at: staleIso,
     };
     assert.equal(isProductionPaused(pausedQr), true);
-    assert.equal(getQrSchedule(pausedQr), "every_2h");
+    assert.equal(getQrSchedule(pausedQr), "custom");
 
     const status = getScheduleStatus(pausedQr, nowMs);
-    assert.equal(status.schedule, "every_2h");
+    assert.equal(status.schedule, "custom");
+    assert.equal(status.customIntervalHours, 2);
     assert.equal(status.isOverdue, false);
     assert.equal(status.isPaused, true);
     assert.equal(status.label, "Paused");
@@ -173,7 +177,7 @@ describe("IPQC Sprint 1 — Schema & Summary Calculation", () => {
     assert.equal(parsed.qc_mode, "ipqc");
     assert.equal(parsed.ipqc_specs.company_name, "Test Moulders");
     assert.equal(parsed.ipqc_specs.std_weight_g, "55.2");
-    assert.equal(parsed.ipqc_specs.inspection_frequency, "Every 2 Hours");
+    assert.equal(parsed.ipqc_specs.inspection_frequency, "Per Scheduled Interval");
     assert.equal(parsed.ipqc_dimensions.length, 1);
     assert.equal(parsed.ipqc_visual_defects.length, 12);
   });
