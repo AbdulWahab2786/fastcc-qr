@@ -170,6 +170,29 @@ Permanent engineering record of production milestones, feature advancements, dat
   - [x] `npm run lint` (0 errors)
   - [x] `npx next build --webpack` (exit 0)
 
+### [TASK-06C] — IPQC Sprint 3: 2nd-Tier QA Approval, Batch/Lot Tracking, and 2-Mode SMART QC PDF Reports
+- **Date**: 2026-12-20
+- **Commit Hash**: `pending`
+- **Files Modified / Created**:
+  - `src/app/api/inspections/approve/route.ts` (authenticated `POST` route verifying `auth.uid()` ownership of parent `qr_codes.user_id`, persisting `approved_by_name`, `approved_signature_data`, `approved_at`, `disposition`, `reinspection_result`, and syncing `qr_codes.current_status`)
+  - `src/lib/ipqc-report-pdf.ts` (`exportInternalIpqcPdf` 2-page SMART QC layout with vector defect bar chart, `exportCustomerIpqcPdf` buyer-safe redacted certificate via `buildCustomerSafeIpqcView`, and `exportBatchIpqcPdf` consolidated lot report via `aggregateBatchIpqcLogs`)
+  - `src/components/IpqcApprovalModal.tsx` (2nd-tier QA review & Hold-release modal with defects, dimensions, fitment, Master vs Actual photo comparison, `SignaturePad`, and disposition sync)
+  - `src/components/DashboardClient.tsx` (Batch/Lot & Disposition filters, IPQC badges, row-level `Review & Approve`/`Release Hold`, `Internal QC PDF`, `Customer PDF`, and batch-level consolidated PDF export bar)
+  - `scripts/eval-ipqc-sprint3.ts`, `scripts/run-ipqc-sprint3-evals.mjs`
+- **DB Migrations**: None (uses Sprint 1 `010_ipqc_moulding_inspection.sql`)
+- **Regression Risk Areas**:
+  - **Legacy QR & Export Isolation**: Legacy `url`, `file`, `video_sop`, `paper_form`, and `sop` QRs and `exportAuditReportPdf` / `exportAuditReportCsv` remain untouched; IPQC filters and row actions render strictly for IPQC logs.
+  - **Cross-Tenant Approval Security**: `/api/inspections/approve` requires `supabase.auth.getUser()` (`401` if unauthenticated) and explicitly verifies `parentQr.user_id === user.id` (`403`/`404` otherwise).
+  - **Buyer Export Redaction & Plan Watermark**: `buildCustomerSafeIpqcView` strips internal remarks, `held_qty`, internal worker notes, and `is_duplicate_photo` flags; `'free'` plan shows subtle `"Powered by FastCC QR"` footer while `'pro'`/`'business'` outputs are completely unbranded.
+- **Verification Checklist**:
+  - [x] `node scripts/run-ipqc-sprint3-evals.mjs` (3/3 passed)
+  - [x] `node scripts/run-ipqc-sprint2-evals.mjs` (5/5 passed)
+  - [x] `node scripts/run-ipqc-sprint1-evals.mjs` (6/6 passed)
+  - [x] `node scripts/run-agent-ops-evals.mjs` (5/5 passed)
+  - [x] `npx tsc --noEmit` (exit 0)
+  - [x] `npm run lint` (0 errors)
+  - [x] `npx next build --webpack` (exit 0)
+
 ---
 
 ## Phase E: Codex Handoff Integration & Hardening

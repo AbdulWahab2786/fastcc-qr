@@ -29,6 +29,7 @@ import {
   Printer,
   QrCode,
   ScanLine,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Truck,
@@ -38,6 +39,7 @@ import {
 } from "lucide-react";
 import { BulkImportModal } from "@/components/BulkImportModal";
 import { BulkPrintModal } from "@/components/BulkPrintModal";
+import { IpqcApprovalModal } from "@/components/IpqcApprovalModal";
 import { AgentOpsPanel } from "@/components/AgentOpsPanel";
 import { FastccAgentMark } from "@/components/agent/FastccAgentMark";
 import { StaffAccessPanel } from "@/components/StaffAccessPanel";
@@ -66,6 +68,12 @@ import {
   type IndustryTemplate,
 } from "@/lib/industry-templates";
 import { getScheduleStatus, isProductionPaused } from "@/lib/inspection-schedule";
+import {
+  exportBatchIpqcPdf,
+  exportCustomerIpqcPdf,
+  exportInternalIpqcPdf,
+} from "@/lib/ipqc-report-pdf";
+import { sanitizeIpqcPayload } from "@/lib/ipqc-schema";
 import { createClient } from "@/lib/supabase/client";
 import {
   createGuestQrCode,
@@ -201,6 +209,13 @@ export function DashboardClient({
   const [nowMs] = useState<number>(() => Date.now());
   const [folderFilter, setFolderFilter] = useState<string>("all");
   const [logQrFilter, setLogQrFilter] = useState<string>("all");
+  const [batchLotFilter, setBatchLotFilter] = useState<string>("all");
+  const [dispositionFilter, setDispositionFilter] = useState<
+    "all" | "hold" | "rejected" | "accepted" | "pending_approval"
+  >("all");
+  const [approvalModalLog, setApprovalModalLog] =
+    useState<InspectionLogRow | null>(null);
+  const [exportingIpqcKey, setExportingIpqcKey] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
 
   if (initialQrCodes !== prevInitialQrCodes) {
@@ -307,10 +322,50 @@ export function DashboardClient({
     return map;
   }, [logs]);
 
+  const isIpqcLog = (log: InspectionLogRow): boolean =>
+    Boolean(log.report_no || log.disposition || log.ipqc_payload);
+
+  const hasIpqcLogs = useMemo(() => logs.some(isIpqcLog), [logs]);
+
+  const batchLotOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const log of logs) {
+      if (isIpqcLog(log) && log.batch_lot_no?.trim()) {
+        set.add(log.batch_lot_no.trim());
+      }
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [logs]);
+
   const visibleInspectionLogs = useMemo(() => {
-    if (logQrFilter === "all") return logs;
-    return logs.filter((log) => log.qr_code_id === logQrFilter);
-  }, [logs, logQrFilter]);
+    return logs.filter((log) => {
+      if (logQrFilter !== "all" && log.qr_code_id !== logQrFilter) {
+        return false;
+      }
+      if (batchLotFilter !== "all") {
+        if ((log.batch_lot_no?.trim() ?? "") !== batchLotFilter) {
+          return false;
+        }
+      }
+      if (dispositionFilter !== "all") {
+        if (!isIpqcLog(log)) return false;
+        if (dispositionFilter === "pending_approval") {
+          if (log.approved_at) return false;
+        } else if (log.disposition !== dispositionFilter) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [logs, logQrFilter, batchLotFilter, dispositionFilter]);
+
+  const activeBatchIpqcLogs = useMemo(() => {
+    if (batchLotFilter === "all") return [];
+    return logs.filter(
+      (log) =>
+        isIpqcLog(log) && (log.batch_lot_no?.trim() ?? "") === batchLotFilter,
+    );
+  }, [logs, batchLotFilter]);
 
   const folderOptions = useMemo(() => {
     const counts = new Map<string, number>();
@@ -1729,25 +1784,134 @@ export function DashboardClient({
             ) : null}
           </div>
 
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            disabled={isPaid && logs.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-2 text-xs font-medium text-ink transition-colors hover:bg-canvas-muted disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {isPaid ? (
-              <Download className="h-3.5 w-3.5 text-utility-blue" />
-            ) : (
-              <Lock className="h-3.5 w-3.5 text-utility-blue" />
-            )}
-            <span>Export CSV</span>
-            {!isPaid ? (
-              <span className="rounded bg-action-green/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-action-green">
-                Pro
-              </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {hasIpqcLogs ? (
+              <>
+                <select
+                  aria-label="Filter by Batch / Lot No."
+                  value={batchLotFilter}
+                  onChange={(e) => setBatchLotFilter(e.target.value)}
+                  className="min-h-8 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-ink focus:border-utility-blue focus:outline-none"
+                >
+                  <option value="all">All Batches / Lots</option>
+                  {batchLotOptions.map((lot) => (
+                    <option key={lot} value={lot}>
+                      Lot: {lot}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Filter by IPQC Disposition"
+                  value={dispositionFilter}
+                  onChange={(e) =>
+                    setDispositionFilter(
+                      e.target.value as
+                        | "all"
+                        | "hold"
+                        | "rejected"
+                        | "accepted"
+                        | "pending_approval",
+                    )
+                  }
+                  className="min-h-8 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-ink focus:border-utility-blue focus:outline-none"
+                >
+                  <option value="all">All Dispositions</option>
+                  <option value="hold">Hold</option>
+                  <option value="rejected">Rejected</option>
+                  <option value="accepted">Accepted</option>
+                  <option value="pending_approval">Pending Approval</option>
+                </select>
+              </>
             ) : null}
-          </button>
+
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={isPaid && logs.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-2 text-xs font-medium text-ink transition-colors hover:bg-canvas-muted disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isPaid ? (
+                <Download className="h-3.5 w-3.5 text-utility-blue" />
+              ) : (
+                <Lock className="h-3.5 w-3.5 text-utility-blue" />
+              )}
+              <span>Export CSV</span>
+              {!isPaid ? (
+                <span className="rounded bg-action-green/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-action-green">
+                  Pro
+                </span>
+              ) : null}
+            </button>
+          </div>
         </div>
+
+        {hasIpqcLogs &&
+        batchLotFilter !== "all" &&
+        activeBatchIpqcLogs.length > 0 ? (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-utility-blue/30 bg-utility-blue/5 px-4 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-ink">
+              <span className="font-semibold">
+                Batch / Lot: <span className="font-mono">{batchLotFilter}</span>
+              </span>
+              <span className="text-ink-muted">
+                ({activeBatchIpqcLogs.length}{" "}
+                {activeBatchIpqcLogs.length === 1 ? "check" : "checks"})
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={exportingIpqcKey !== null}
+                onClick={async () => {
+                  const qrForBatch = qrLookup.get(
+                    activeBatchIpqcLogs[0].qr_code_id,
+                  );
+                  if (!qrForBatch) return;
+                  setExportingIpqcKey(`batch-int:${batchLotFilter}`);
+                  try {
+                    await exportBatchIpqcPdf(
+                      qrForBatch,
+                      activeBatchIpqcLogs,
+                      "internal",
+                      plan,
+                    );
+                  } finally {
+                    setExportingIpqcKey(null);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 font-medium text-ink transition-colors hover:bg-canvas-muted disabled:opacity-50"
+              >
+                <FileText className="h-3.5 w-3.5 text-utility-blue" />
+                <span>Export Batch Internal PDF</span>
+              </button>
+              <button
+                type="button"
+                disabled={exportingIpqcKey !== null}
+                onClick={async () => {
+                  const qrForBatch = qrLookup.get(
+                    activeBatchIpqcLogs[0].qr_code_id,
+                  );
+                  if (!qrForBatch) return;
+                  setExportingIpqcKey(`batch-cust:${batchLotFilter}`);
+                  try {
+                    await exportBatchIpqcPdf(
+                      qrForBatch,
+                      activeBatchIpqcLogs,
+                      "customer",
+                      plan,
+                    );
+                  } finally {
+                    setExportingIpqcKey(null);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-action-green px-2.5 py-1.5 font-semibold text-white transition-opacity hover:opacity-95 disabled:opacity-50"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Export Batch Customer PDF</span>
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         {csvUpgradePrompt && !isPaid ? (
           <div
@@ -1795,6 +1959,9 @@ export function DashboardClient({
                     <th className="px-4 py-3">Notes / Status</th>
                     <th className="px-4 py-3">Signature</th>
                     <th className="px-4 py-3">Submitted At</th>
+                    {hasIpqcLogs ? (
+                      <th className="px-4 py-3 text-right">IPQC Actions</th>
+                    ) : null}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -1824,45 +1991,110 @@ export function DashboardClient({
                           )}
                         </td>
                         <td className="px-4 py-3.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <EquipmentStatusBadge
-                              status={resolveLogEquipmentStatus(log)}
-                            />
-                            {log.notes ? (
-                              <span className="max-w-md truncate text-xs text-ink-muted">
-                                {log.notes}
-                              </span>
-                            ) : (
-                              <span className="text-xs text-ink-muted/70">
-                                No notes
-                              </span>
-                            )}
-                            {(() => {
-                              const safePhotoUrl = inspectionLink(log);
-                              return safePhotoUrl ? (
-                                <a
-                                  href={safePhotoUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1.5 rounded-md border border-border bg-canvas px-2 py-1 text-xs font-medium text-utility-blue transition-colors hover:bg-canvas-muted"
-                                >
-                                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                                  <img
-                                    src={safePhotoUrl}
-                                    alt={`Inspection proof by ${log.inspector_name}`}
-                                    className="h-5 w-5 rounded object-cover"
-                                  />
-                                  <span>View Photo</span>
-                                </a>
-                              ) : null;
-                            })()}
-                            {log.is_duplicate_photo ? (
-                              <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                                <AlertTriangle className="h-3 w-3 shrink-0 text-amber-600" />
-                                Duplicate Photo Flagged
-                              </span>
-                            ) : null}
-                          </div>
+                          {isIpqcLog(log) ? (
+                            (() => {
+                              const ipqcPayload = sanitizeIpqcPayload(
+                                log.ipqc_payload,
+                              );
+                              const disp = log.disposition ?? "accepted";
+                              const dispStyle =
+                                disp === "rejected"
+                                  ? "border-alert-red/30 bg-alert-red/10 text-alert-red"
+                                  : disp === "hold"
+                                    ? "border-amber-500/40 bg-amber-500/10 text-amber-800"
+                                    : "border-action-green/30 bg-action-green/10 text-action-green";
+                              const dispLabel =
+                                disp === "rejected"
+                                  ? "Rejected"
+                                  : disp === "hold"
+                                    ? "Hold"
+                                    : "Accepted";
+                              return (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {log.report_no ? (
+                                    <span className="rounded bg-canvas-muted px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink">
+                                      {log.report_no}
+                                    </span>
+                                  ) : null}
+                                  {log.batch_lot_no ? (
+                                    <span className="rounded border border-border bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
+                                      Lot: {log.batch_lot_no}
+                                    </span>
+                                  ) : null}
+                                  <span
+                                    className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-semibold ${dispStyle}`}
+                                  >
+                                    {dispLabel}
+                                  </span>
+                                  <span className="font-mono text-[11px] text-ink-muted">
+                                    Rej: {ipqcPayload.summary.rejection_pct.toFixed(1)}%
+                                  </span>
+                                  {ipqcPayload.remarks.held_qty > 0 ? (
+                                    <span className="rounded bg-alert-red/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-alert-red">
+                                      Held: {ipqcPayload.remarks.held_qty}
+                                    </span>
+                                  ) : null}
+                                  {log.approved_by_name ? (
+                                    <span className="inline-flex items-center gap-1 rounded bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                                      <CheckCircle2 className="h-3 w-3" />
+                                      Approved by {log.approved_by_name}
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                                      <Clock className="h-3 w-3" />
+                                      Pending QA Approval
+                                    </span>
+                                  )}
+                                  {log.is_duplicate_photo ? (
+                                    <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                                      <AlertTriangle className="h-3 w-3 shrink-0 text-amber-600" />
+                                      Duplicate Photo Flagged
+                                    </span>
+                                  ) : null}
+                                </div>
+                              );
+                            })()
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <EquipmentStatusBadge
+                                status={resolveLogEquipmentStatus(log)}
+                              />
+                              {log.notes ? (
+                                <span className="max-w-md truncate text-xs text-ink-muted">
+                                  {log.notes}
+                                </span>
+                              ) : (
+                                <span className="text-xs text-ink-muted/70">
+                                  No notes
+                                </span>
+                              )}
+                              {(() => {
+                                const safePhotoUrl = inspectionLink(log);
+                                return safePhotoUrl ? (
+                                  <a
+                                    href={safePhotoUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 rounded-md border border-border bg-canvas px-2 py-1 text-xs font-medium text-utility-blue transition-colors hover:bg-canvas-muted"
+                                  >
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={safePhotoUrl}
+                                      alt={`Inspection proof by ${log.inspector_name}`}
+                                      className="h-5 w-5 rounded object-cover"
+                                    />
+                                    <span>View Photo</span>
+                                  </a>
+                                ) : null;
+                              })()}
+                              {log.is_duplicate_photo ? (
+                                <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                                  <AlertTriangle className="h-3 w-3 shrink-0 text-amber-600" />
+                                  Duplicate Photo Flagged
+                                </span>
+                              ) : null}
+                            </div>
+                          )}
                         </td>
                         <td className="px-4 py-3.5 whitespace-nowrap">
                           {signatureUrl ? (
@@ -1894,6 +2126,74 @@ export function DashboardClient({
                         <td className="px-4 py-3.5 whitespace-nowrap font-mono text-xs text-ink-muted">
                           {formatDateTime(log.created_at)}
                         </td>
+                        {hasIpqcLogs ? (
+                          <td className="px-4 py-3.5 whitespace-nowrap text-right">
+                            {isIpqcLog(log) && qr ? (
+                              <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setApprovalModalLog(log)}
+                                  className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold transition-colors ${
+                                    log.disposition === "hold"
+                                      ? "bg-amber-500/15 text-amber-900 hover:bg-amber-500/25"
+                                      : "bg-utility-blue/10 text-utility-blue hover:bg-utility-blue/20"
+                                  }`}
+                                >
+                                  <ShieldCheck className="h-3.5 w-3.5" />
+                                  <span>
+                                    {log.disposition === "hold"
+                                      ? "Release Hold"
+                                      : "Review & Approve"}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={exportingIpqcKey !== null}
+                                  onClick={async () => {
+                                    setExportingIpqcKey(`int:${log.id}`);
+                                    try {
+                                      await exportInternalIpqcPdf(
+                                        qr,
+                                        log,
+                                        plan,
+                                      );
+                                    } finally {
+                                      setExportingIpqcKey(null);
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-xs font-medium text-ink transition-colors hover:bg-canvas-muted disabled:opacity-50"
+                                >
+                                  <FileText className="h-3 w-3 text-ink-muted" />
+                                  <span>Internal QC PDF</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={exportingIpqcKey !== null}
+                                  onClick={async () => {
+                                    setExportingIpqcKey(`cust:${log.id}`);
+                                    try {
+                                      await exportCustomerIpqcPdf(
+                                        qr,
+                                        log,
+                                        plan,
+                                      );
+                                    } finally {
+                                      setExportingIpqcKey(null);
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-md border border-action-green/30 bg-action-green/10 px-2 py-1 text-xs font-semibold text-action-green transition-colors hover:bg-action-green/20 disabled:opacity-50"
+                                >
+                                  <Download className="h-3 w-3" />
+                                  <span>Customer PDF</span>
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="font-mono text-xs text-ink-muted/60">
+                                —
+                              </span>
+                            )}
+                          </td>
+                        ) : null}
                       </tr>
                     );
                   })}
@@ -2322,6 +2622,34 @@ export function DashboardClient({
             </form>
           </div>
         </div>
+      ) : null}
+
+      {approvalModalLog ? (
+        <IpqcApprovalModal
+          qr={qrLookup.get(approvalModalLog.qr_code_id) ?? null}
+          log={approvalModalLog}
+          onClose={() => setApprovalModalLog(null)}
+          onApproved={(updatedLog, currentStatus) => {
+            setLogs((prev) =>
+              prev.map((item) =>
+                item.id === updatedLog.id ? updatedLog : item,
+              ),
+            );
+            setQrCodes((prev) =>
+              prev.map((item) =>
+                item.id === updatedLog.qr_code_id
+                  ? { ...item, current_status: currentStatus }
+                  : item,
+              ),
+            );
+            fetchedLogsByQrRef.current.delete(updatedLog.qr_code_id);
+            setApprovalModalLog(null);
+            showAuditToast(
+              `QA disposition saved (${updatedLog.disposition ?? "accepted"}) by ${updatedLog.approved_by_name ?? "QA"}.`,
+              "info",
+            );
+          }}
+        />
       ) : null}
     </main>
   );
