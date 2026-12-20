@@ -1251,7 +1251,17 @@ export function IpqcScanForm({
               min="0"
               step="1"
               value={effectiveInspectedRaw}
-              onChange={(e) => setInspectedOverrideRaw(e.target.value)}
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (raw === "") {
+                  setInspectedOverrideRaw("");
+                  return;
+                }
+                const n = Number(raw);
+                setInspectedOverrideRaw(
+                  Number.isFinite(n) && n < 0 ? "0" : raw,
+                );
+              }}
               placeholder="0"
               className="mt-1.5 min-h-12 w-full rounded-lg border border-border bg-canvas px-3 font-mono text-sm font-semibold text-ink focus:border-ink focus:outline-none"
             />
@@ -1271,7 +1281,15 @@ export function IpqcScanForm({
               min="0"
               step="1"
               value={rejectedPcsRaw}
-              onChange={(e) => setRejectedPcsRaw(e.target.value)}
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (raw === "") {
+                  setRejectedPcsRaw("");
+                  return;
+                }
+                const n = Number(raw);
+                setRejectedPcsRaw(Number.isFinite(n) && n < 0 ? "0" : raw);
+              }}
               placeholder="0"
               className="mt-1.5 min-h-12 w-full rounded-lg border border-border bg-canvas px-3 font-mono text-sm font-semibold text-ink focus:border-ink focus:outline-none"
             />
@@ -1779,7 +1797,15 @@ export function IpqcScanForm({
               min="0"
               step="1"
               value={heldQtyRaw}
-              onChange={(e) => setHeldQtyRaw(e.target.value)}
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (raw === "") {
+                  setHeldQtyRaw("");
+                  return;
+                }
+                const n = Number(raw);
+                setHeldQtyRaw(Number.isFinite(n) && n < 0 ? "0" : raw);
+              }}
               placeholder="0"
               className="mt-1.5 min-h-12 w-full rounded-lg border border-border bg-canvas px-3 font-mono text-sm font-semibold text-ink focus:border-ink focus:outline-none"
             />

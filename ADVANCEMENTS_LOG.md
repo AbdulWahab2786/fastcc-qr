@@ -228,3 +228,36 @@ Permanent engineering record of production milestones, feature advancements, dat
   - [x] `npx tsc --noEmit --incremental false` (exit 0)
   - [x] `npm run lint` (0 errors, 1 pre-existing `DashboardClient` warning)
   - [x] `npm run build` (exit 0, 154/154 pages)
+
+---
+
+### [TASK-06D] — Full End-to-End QA Stress Test & Zero-Regression Audit
+- **Date**: 2026-12-20
+- **Commit Hash**: `pending`
+- **Target**: Isolated local Next.js server (`http://127.0.0.1:3011`) + live Supabase DB (`010`–`013` applied) + Browser Subagent (`375x812` & `1280x800`) + API security probes.
+- **Bugs Found & Fixed**:
+  1. `/dashboard` hydration mismatch caused by SSR-vs-client `window.location.origin` in `src/components/AgentOpsPanel.tsx` and locale-formatted date/time nodes in `src/components/DashboardClient.tsx`. Fixed via `useSyncExternalStore` for `clientOrigin` and `suppressHydrationWarning` on locale date/time cells.
+  2. `375x812` mobile horizontal overflow caused by full-width desktop links in `src/components/Navbar.tsx` / `src/components/NavbarAuthControls.tsx`, un-wrapped `Audit Range` group in `src/components/DashboardClient.tsx`, and missing `overflow-x-clip` on `src/app/layout.tsx`. Fixed and re-verified (`0px` horizontal overflow across `/dashboard`, `/studio/[id]`, and `/q/[id]`).
+  3. Negative number input UX in `src/components/IpqcScanForm.tsx` allowed `-3` to display in `#ipqc-rejected-pcs` before clamping in math summary; added immediate input-level negative clamping (`"0"`) on `#ipqc-inspected-pcs`, `#ipqc-rejected-pcs`, and `#ipqc-held-qty`.
+- **8-Situation QA Verdict Table**:
+
+| # | Situation | Verdict | Verified Evidence |
+| :--- | :--- | :--- | :--- |
+| 1 | Legacy Zero-Regression (URL QR, SOP 5-lang, CSV Import, A4 Print, 3-Tab Studio) | **PASS** | Created legacy URL QR, verified 3 Studio tabs, `/q/demo` EN/HI switch, CSV Import & A4 Bulk Print modals with 0 IPQC leakage & 0 console errors. |
+| 2 | 2-Hourly Schedule, Product Master & Idle Mould Pause Toggle | **PASS** | Created IPQC QR, updated specs & uploaded Master Sample photo in `/studio/[id]` (reloaded & persisted HTTP `200`), toggled Running/Paused on `/dashboard` & `/q/[id]`. |
+| 3 | Shop-Floor Extreme Inputs & Math Safety | **FIXED & PASS** | Tested `0/5` -> `0%` (no `NaN`), clamped `-3` -> `0` on input, verified `18/20` (`10%`) live bar chart, 12 visual defects (`OK`/`NG`/`N/A`), and custom `S1/S2/S3` cavity row. |
+| 4 | Master Sample vs. Live GPS Photo & Anti-Fraud Duplicate Guard | **PASS** | Side-by-side Master vs GPS-stamped live photo with 0 canvas `SecurityError`; duplicate upload flagged `isDuplicatePhoto: true` in DB, Dashboard badge, Internal PDF, and stripped from Customer PDF. |
+| 5 | Staff PIN Lockout & Anonymous API Boundary | **PASS** | PIN-less IPQC POST returned `401 (pinRequired: true)`; valid PIN set `HttpOnly` cookie & allowed repeat 2-hourly `200` submissions; 5 wrong PINs triggered `429` lockout. |
+| 6 | Hold Disposition → 2nd-Tier QA Approval & Cross-Tenant Security | **PASS** | Hold submission set QR to `maintenance` + formatted WhatsApp alert (`LOT-QA-06D`, `10%`, `15 pcs`); `/api/inspections/approve` returned `401` anon & `404` cross-tenant; `IpqcApprovalModal` released Hold -> `ok` + `Approved by Rajesh QA Head` persisted. |
+| 7 | 2-Mode & Batch Consolidated SMART QC PDF Integrity | **PASS** | Browser downloaded Internal (`48 KB`), Customer (`24 KB`), Batch Internal (`16 KB`), and Batch Customer (`16 KB`) PDFs cleanly; Sprint 3 evals verified 2-page layout, redaction, and `free` vs `pro` footer gating. |
+| 8 | 375px Shop-Floor Mobile Viewport & Console Health | **FIXED & PASS** | Re-verified `/dashboard`, `/studio/[id]`, and `/q/[id]` at `375x812`: `>= 48px` tap targets, `0px` horizontal overflow (`header.x = 0`), `0` console/hydration errors, and `0` HTTP `5xx` responses. |
+
+- **Cleanup & Final Verification**:
+  - Deleted all temporary QA auth users, QRs, inspection logs, staff PINs, and storage proofs; stopped isolated server on `:3011`.
+  - [x] `node scripts/run-ipqc-sprint1-evals.mjs` (6/6 passed)
+  - [x] `node scripts/run-ipqc-sprint2-evals.mjs` (5/5 passed)
+  - [x] `node scripts/run-ipqc-sprint3-evals.mjs` (3/3 passed)
+  - [x] `node scripts/run-agent-ops-evals.mjs` (5/5 passed)
+  - [x] `npx tsc --noEmit` (exit 0)
+  - [x] `npm run lint` (0 errors)
+  - [x] `npx next build --webpack` (exit 0)

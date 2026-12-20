@@ -800,7 +800,7 @@ export function DashboardClient({
 
   return (
     <main
-      className={`mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10 ${
+      className={`mx-auto w-full min-w-0 max-w-6xl px-4 py-8 sm:px-6 sm:py-10 ${
         selectedQrs.length > 0 ? "pb-24 sm:pb-24" : ""
       }`}
     >
@@ -821,7 +821,10 @@ export function DashboardClient({
               {planSpec.name} Plan
             </span>
             {planExpiresAt && isPaid ? (
-              <span className="font-mono text-[11px] text-ink-muted">
+              <span
+                suppressHydrationWarning
+                className="font-mono text-[11px] text-ink-muted"
+              >
                 Renews {formatDate(planExpiresAt)}
               </span>
             ) : null}
@@ -1039,7 +1042,7 @@ export function DashboardClient({
               <div
                 role="group"
                 aria-label="Audit report date range"
-                className="flex items-center gap-1 rounded-lg border border-border bg-surface p-1"
+                className="flex flex-wrap items-center gap-1 rounded-lg border border-border bg-surface p-1"
               >
                 <span className="inline-flex items-center gap-1 px-2 text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
                   <Calendar className="h-3.5 w-3.5 text-utility-blue" />
@@ -1461,7 +1464,10 @@ export function DashboardClient({
                                   </span>
                                 ) : null}
                                 {qr.last_scanned_at ? (
-                                  <span className="font-mono text-[10px] text-ink-muted">
+                                  <span
+                                    suppressHydrationWarning
+                                    className="font-mono text-[10px] text-ink-muted"
+                                  >
                                     {formatDateTime(qr.last_scanned_at)}
                                   </span>
                                 ) : null}
@@ -2123,7 +2129,10 @@ export function DashboardClient({
                             </span>
                           )}
                         </td>
-                        <td className="px-4 py-3.5 whitespace-nowrap font-mono text-xs text-ink-muted">
+                        <td
+                          suppressHydrationWarning
+                          className="px-4 py-3.5 whitespace-nowrap font-mono text-xs text-ink-muted"
+                        >
                           {formatDateTime(log.created_at)}
                         </td>
                         {hasIpqcLogs ? (

@@ -80,7 +80,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="flex min-h-full flex-col bg-canvas text-ink">
         <AnalyticsProvider />
         <Navbar />
-        <div className="flex-1">{children}</div>
+        <div className="min-w-0 flex-1 overflow-x-clip">{children}</div>
         <Footer />
       </body>
     </html>

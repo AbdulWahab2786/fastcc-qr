@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import Link from "next/link";
 import {
   Activity,
@@ -216,6 +216,10 @@ export function AgentOpsPanel({ plan }: { plan: PlanTier }) {
     error: string | null;
   } | null>(null);
 
+  const emptySubscribe = () => () => {};
+const getServerOrigin = () => "https://qrfast.cc";
+const getClientOrigin = () =>
+  typeof window !== "undefined" ? window.location.origin : "https://qrfast.cc";
   // Delivery replay & payload inspector
   const [replayingId, setReplayingId] = useState<string | null>(null);
   const [replayHitStopId, setReplayHitStopId] = useState<string | null>(null);
@@ -226,10 +230,12 @@ export function AgentOpsPanel({ plan }: { plan: PlanTier }) {
   const [nowMs] = useState<number>(() => Date.now());
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const mcpEndpointUrl =
-    typeof window !== "undefined"
-      ? `${window.location.origin}/api/mcp`
-      : "https://qrfast.cc/api/mcp";
+  const clientOrigin = useSyncExternalStore(
+    emptySubscribe,
+    getClientOrigin,
+    getServerOrigin,
+  );
+  const mcpEndpointUrl = `${clientOrigin}/api/mcp`;
 
   const dlqCount = useMemo(
     () => deliveries.filter((d) => d.status === "dead_letter").length,
@@ -676,15 +682,12 @@ export function AgentOpsPanel({ plan }: { plan: PlanTier }) {
 
   const snippetContent = useMemo(() => {
     const keyHint = revealedKey?.token ?? "";
-    const origin =
-      typeof window !== "undefined"
-        ? window.location.origin
-        : "https://qrfast.cc";
+    const origin = clientOrigin;
     if (snippetTab === "claude") return buildClaudeMcpSnippet(keyHint, origin);
     if (snippetTab === "cursor") return buildCursorMcpSnippet(keyHint, origin);
     if (snippetTab === "n8n") return buildN8nWebhookVerifySnippet();
     return buildCurlHealthSnippet(keyHint, origin);
-  }, [snippetTab, revealedKey]);
+  }, [snippetTab, revealedKey, clientOrigin]);
 
   return (
     <section

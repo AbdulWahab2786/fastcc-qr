@@ -227,6 +227,15 @@ describe("IPQC Sprint 3 — 2-Mode SMART QC PDF Generation", () => {
     );
     assert.equal(internalBytes.startsWith("%PDF-"), true);
     assert.equal(internalBytes.length > 1500, true);
+    assert.equal(internalBytes.includes("DUPLICATE PHOTO FLAGGED"), true);
+    assert.equal(internalBytes.includes("45 pcs"), true);
+    assert.equal(internalBytes.includes("Powered by FastCC QR"), false);
+
+    const internalFreeDoc = await exportInternalIpqcPdf(qr, log, "free");
+    const internalFreeBytes = new TextDecoder("latin1").decode(
+      new Uint8Array(internalFreeDoc.output("arraybuffer")),
+    );
+    assert.equal(internalFreeBytes.includes("Powered by FastCC QR"), true);
 
     const customerDoc = await exportCustomerIpqcPdf(qr, log, "pro");
     const customerBytes = new TextDecoder("latin1").decode(
@@ -234,6 +243,9 @@ describe("IPQC Sprint 3 — 2-Mode SMART QC PDF Generation", () => {
     );
     assert.equal(customerBytes.startsWith("%PDF-"), true);
     assert.equal(customerBytes.length > 1200, true);
+    assert.equal(customerBytes.includes("DUPLICATE PHOTO FLAGGED"), false);
+    assert.equal(customerBytes.includes("INTERNAL REWORK"), false);
+    assert.equal(customerBytes.includes("Powered by FastCC QR"), false);
 
     const batchDoc = await exportBatchIpqcPdf(qr, [log], "customer", "free");
     const batchBytes = new TextDecoder("latin1").decode(
@@ -241,5 +253,7 @@ describe("IPQC Sprint 3 — 2-Mode SMART QC PDF Generation", () => {
     );
     assert.equal(batchBytes.startsWith("%PDF-"), true);
     assert.equal(batchBytes.length > 1200, true);
+    assert.equal(batchBytes.includes("DUPLICATE PHOTO FLAGGED"), false);
+    assert.equal(batchBytes.includes("Powered by FastCC QR"), true);
   });
 });
