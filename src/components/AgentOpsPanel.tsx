@@ -705,7 +705,7 @@ const getClientOrigin = () =>
                 id="agent-ops-heading"
                 className="text-base font-semibold tracking-tight text-ink"
               >
-                Agent Ops &amp; Integrations (API + Webhooks + MCP)
+                Developer &amp; API (AI Tools &amp; Webhooks)
               </h2>
               <span
                 className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] font-semibold ${
@@ -718,8 +718,9 @@ const getClientOrigin = () =>
               </span>
             </div>
             <p className="mt-0.5 text-xs text-ink-muted">
-              Connect Claude Desktop, Cursor, n8n, Zapier, or custom maintenance
-              bots to real-time verified inspections and QR asset APIs.
+              Optional for technical teams: connect AI assistants (Claude,
+              Cursor) or send automatic alerts to Slack, Zapier, n8n, and your
+              internal software.
             </p>
           </div>
         </div>
@@ -857,7 +858,7 @@ X-FastCC-Signature: t=1764775246,v1=9f8e...
               }`}
             >
               <Key className="h-3.5 w-3.5" />
-              API Keys &amp; MCP ({keys.filter((k) => !k.revoked_at).length})
+              API Keys &amp; AI Setup (MCP) ({keys.filter((k) => !k.revoked_at).length})
             </button>
             <button
               type="button"
@@ -885,7 +886,7 @@ X-FastCC-Signature: t=1764775246,v1=9f8e...
               }`}
             >
               <Activity className="h-3.5 w-3.5" />
-              Delivery Log &amp; DLQ
+              Delivery History
               {dlqCount > 0 ? (
                 <span className="rounded-full bg-alert-red px-1.5 py-0.2 font-mono text-[10px] text-white">
                   {dlqCount}

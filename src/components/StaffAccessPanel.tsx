@@ -281,7 +281,7 @@ export function StaffAccessPanel() {
                 id="staff-access-heading"
                 className="text-base font-semibold tracking-tight text-ink"
               >
-                Staff Access (4-Digit PIN)
+                Team PINs (4-Digit Worker Lock)
               </h2>
               <span
                 className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] font-semibold ${
@@ -290,13 +290,13 @@ export function StaffAccessPanel() {
                     : "border-border bg-canvas-muted text-ink-muted"
                 }`}
               >
-                {requireStaffPin ? "PIN Lock ON" : "Unlocked (Guest Mode)"}
+                {requireStaffPin ? "PIN Required" : "Open Access (No PIN)"}
               </span>
             </div>
             <p className="mt-0.5 text-xs text-ink-muted">
-              Stop stranger fake audits. Workers enter a 4-digit PIN once per
-              device (30-day session) and their verified name auto-fills on
-              every log.
+              Prevent unauthorized submissions. Workers enter their 4-digit PIN
+              once per phone (lasts 30 days) and their name fills in
+              automatically on every check.
             </p>
           </div>
         </div>
@@ -319,8 +319,8 @@ export function StaffAccessPanel() {
               <ShieldCheck className="h-3.5 w-3.5" />
             )}
             {requireStaffPin
-              ? "Require PIN: Enabled"
-              : "Require PIN to Inspect"}
+              ? "Worker PIN: On"
+              : "Require Worker PIN"}
           </button>
 
           {requireStaffPin ? (
@@ -336,7 +336,7 @@ export function StaffAccessPanel() {
               ) : (
                 <RefreshCw className="h-3.5 w-3.5" />
               )}
-              Revoke All 30-Day Sessions
+              Sign Out All Worker Devices
             </button>
           ) : null}
         </div>
@@ -398,7 +398,7 @@ export function StaffAccessPanel() {
               <code className="rounded bg-white px-2 py-0.5 font-mono text-sm font-bold text-ink">
                 {revealedPinBanner.pin}
               </code>{" "}
-              (stored securely hashed)
+              (saved securely)
             </span>
           </div>
           <button

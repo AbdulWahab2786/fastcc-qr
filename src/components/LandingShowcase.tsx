@@ -185,7 +185,7 @@ export function LandingShowcase() {
             </p>
             <div className="mt-5 flex flex-wrap items-center gap-3">
               <Link
-                href="/dashboard"
+                href="/dashboard?section=settings&tab=integrations"
                 className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-4 py-2 text-xs font-semibold text-surface transition-opacity hover:opacity-90"
               >
                 Create Scoped API Key

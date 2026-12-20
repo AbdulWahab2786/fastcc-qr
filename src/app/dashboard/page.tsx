@@ -7,6 +7,10 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 import { connection } from "next/server";
+import {
+  parseDashboardSection,
+  parseSettingsTab,
+} from "@/components/dashboard/types";
 import { DashboardClient } from "@/components/DashboardClient";
 import { getUserPlanStatus } from "@/lib/billing/plans";
 import { hasSupabaseEnv } from "@/lib/supabase/env";
@@ -14,7 +18,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { InspectionLogRow, QrCodeRow } from "@/types/qr";
 
 interface DashboardPageProps {
-  searchParams: Promise<{ upgraded?: string }>;
+  searchParams: Promise<{ upgraded?: string; section?: string; tab?: string }>;
 }
 
 async function DashboardContent({ searchParams }: DashboardPageProps) {
@@ -23,7 +27,9 @@ async function DashboardContent({ searchParams }: DashboardPageProps) {
     redirect("/login");
   }
 
-  const { upgraded } = await searchParams;
+  const { upgraded, section, tab } = await searchParams;
+  const initialSection = parseDashboardSection(section);
+  const initialSettingsTab = parseSettingsTab(tab);
 
   const supabase = await createClient();
   const {
@@ -68,6 +74,8 @@ async function DashboardContent({ searchParams }: DashboardPageProps) {
       aiSopsUsed={planStatus.aiSopsUsed}
       planExpiresAt={planStatus.planExpiresAt}
       justUpgraded={upgraded === "true"}
+      initialSection={initialSection}
+      initialSettingsTab={initialSettingsTab}
     />
   );
 }
@@ -76,15 +84,20 @@ export default function DashboardPage({ searchParams }: DashboardPageProps) {
   return (
     <Suspense
       fallback={
-        <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
-          <div className="mb-6 h-10 w-64 animate-pulse rounded-lg bg-canvas-muted" />
-          <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="h-28 animate-pulse rounded-xl border border-border bg-surface" />
-            <div className="h-28 animate-pulse rounded-xl border border-border bg-surface" />
-            <div className="h-28 animate-pulse rounded-xl border border-border bg-surface" />
-            <div className="h-28 animate-pulse rounded-xl border border-border bg-surface" />
+        <main className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:py-8">
+          <div className="flex flex-col gap-6 lg:flex-row">
+            <div className="h-12 w-full animate-pulse rounded-xl bg-canvas-muted lg:h-[520px] lg:w-60 lg:shrink-0" />
+            <div className="min-w-0 flex-1 space-y-6">
+              <div className="h-12 w-64 animate-pulse rounded-lg bg-canvas-muted" />
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="h-24 animate-pulse rounded-xl border border-border bg-surface" />
+                <div className="h-24 animate-pulse rounded-xl border border-border bg-surface" />
+                <div className="h-24 animate-pulse rounded-xl border border-border bg-surface" />
+                <div className="h-24 animate-pulse rounded-xl border border-border bg-surface" />
+              </div>
+              <div className="h-72 animate-pulse rounded-xl border border-border bg-surface" />
+            </div>
           </div>
-          <div className="h-72 animate-pulse rounded-xl border border-border bg-surface" />
         </main>
       }
     >

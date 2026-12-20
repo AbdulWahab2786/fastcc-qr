@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import { Navbar } from "@/components/Navbar";
-import { Footer } from "@/components/Footer";
+import { AppFooter } from "@/components/AppFooter";
 import { AnalyticsProvider } from "@/components/AnalyticsProvider";
 import "./globals.css";
 
@@ -81,7 +81,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <AnalyticsProvider />
         <Navbar />
         <div className="min-w-0 flex-1 overflow-x-hidden">{children}</div>
-        <Footer />
+        <AppFooter />
       </body>
     </html>
   );
